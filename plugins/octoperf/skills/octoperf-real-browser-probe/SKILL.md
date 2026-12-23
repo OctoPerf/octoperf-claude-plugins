@@ -62,97 +62,15 @@ clicks will defeat `page.goto(...)`. When in doubt, codegen.
 
 ### 2. Direct translation (JMeter → Playwright spec)
 
-Walk the JMeter action tree and emit one Playwright statement per
-action. Translation rules:
-
-| JMeter element                                | Playwright equivalent                                                      |
-|-----------------------------------------------|----------------------------------------------------------------------------|
-| `HttpRequestAction` GET                       | `await page.goto(url)`                                                     |
-| `HttpRequestAction` POST (form-urlencoded)    | `page.fill('input[name="x"]', value)` + `page.click('input[type=submit]')` |
-| `HttpRequestAction` POST (JSON / multipart)   | `page.evaluate(() => fetch(...))` OR rebuild via real DOM interactions     |
-| `${variable}` (JMeter CSV/Counter/Random)     | JS variable, `process.env.X`, or Playwright fixture                        |
-| `ResponseAssertion` (BODY contains/not)       | `await expect(page.locator('body')).toContainText(...)`                    |
-| `ThinktimeConstant`                           | `await page.waitForTimeout(ms)` (use sparingly)                            |
-| `JSESSIONID` correlation rule                 | **Delete** — the browser handles cookies natively                          |
-| Stripes `_sourcePage` / `__fp` correlation    | **Delete** — the browser submits the live form                             |
-| `__VIEWSTATE` correlation                     | **Delete** — same                                                          |
-| `LoopContainerAction` (N iterations)          | `for (let i = 0; i < N; i++) { ... }`                                      |
-| `IfContainerAction` (condition)               | `if (cond) { ... }`                                                        |
-
-**Most correlation rules become noise** in the Playwright translation
-— the real browser submits the live form, sends the real cookies, and
-echoes the real hidden inputs. Strip them. Keep only correlations that
-extract a value the *user* visibly types (rare).
-
-Minimal Playwright project layout — **keep it config-less**:
-
-```
-playwright-probe/
-├── package.json
-└── tests/
-    └── user-journey.spec.ts
-```
-
-Why no `playwright.config.ts`? OctoPerf's importer treats every `.ts` /
-`.js` file as a `PlaywrightSpecAction`, **including the config file**.
-The engine then invokes the config as a test sampler at run time —
-which fails (no `test()` defined) and inflates the failure count.
-
-Disabling the config-as-spec (via `patch_virtual_user`,
-`/children/<i>/enabled = false`) is a workaround, but it has a
-second-order consequence: the config file is no longer written to
-disk at run time → `use.baseURL` is lost → `page.goto('/')` becomes
-`Cannot navigate to invalid URL`. The cleanest fix is to **skip the
-config entirely** and put what you need in the spec:
-
-- Use **absolute URLs** everywhere: `page.goto('https://target/path')`, never `page.goto('/path')`.
-- Set headless / timeouts via `test.use({ ... })` at the top of the spec, not via `playwright.config.ts`.
-
-Example spec (translated from a petstore-like JMeter VU):
-
-```ts
-import { test, expect } from '@playwright/test';
-
-test('petstore browse + login probe', async ({ page }) => {
-  const username = process.env.PETSTORE_USER ?? 'j2ee';
-  const password = process.env.PETSTORE_PASSWORD ?? 'j2ee';
-
-  await page.goto('https://petstore.octoperf.com/');
-  await page.goto('https://petstore.octoperf.com/catalog/viewCategory?categoryId=FISH');
-  await page.click('a[href*="productId=FI-SW-01"]');
-  await page.click('a[href*="itemId=EST-1"]');
-  await page.click('a[href*="/cart/addItem"]');
-
-  await page.goto('https://petstore.octoperf.com/account');
-  await page.fill('input[name="username"]', username);
-  await page.fill('input[name="password"]', password);
-  await page.click('input[name="signon"]');
-
-  await expect(page.locator('body')).not.toContainText('Signon failed');
-});
-```
-
-Drop the spec under `tests/`. Skip `playwright.config.ts` (see the
-config-less layout note above) — put any per-test config via
-`test.use({ headless: true, ... })` inside the spec itself.
+[octoperf://skills/real-browser-probe/references/translation](references/translation.md)
+read it when a JMeter journey is translated into a Playwright spec by hand: the rule of each JMeter
+element, the config-less project layout and the example spec.
 
 ### 2-bis. Codegen capture (alternative)
 
-When direct translation would be brittle (heavy SPA, OAuth popup,
-custom report item), capture the journey live with Playwright codegen:
-
-```sh
-npx playwright codegen https://target-url.com
-```
-
-The user performs the journey in the launched browser; codegen emits
-the corresponding spec file. Save it under `tests/user-journey.spec.ts`
-in the project layout above. **Do not** edit the codegen output to
-re-add correlations or cookies — the browser handles them natively.
-
-Codegen output may include brittle selectors (`xpath=...`,
-auto-generated names); review and replace with stable selectors
-(`data-testid`, `role=`) before committing.
+[octoperf://skills/real-browser-probe/references/translation](references/translation.md)
+read it when direct translation would be brittle and the journey must be captured with
+`playwright codegen`: the command, where the captured spec is saved and how to review its selectors.
 
 ### 3. Import the Playwright VU
 
@@ -224,7 +142,7 @@ Common Playwright-specific failures:
 - `Timeout 30000ms exceeded waiting for selector` — selector is wrong; codegen-captured `xpath=...` are common culprits.
 - `Target page closed` — popup window swallowed the action; add `context.on('page', ...)` handling.
 - `Browser was not launched` — Playwright deps missing in the load-generator image; the agent log will name the missing OS package.
-- `Cannot navigate to invalid URL` on a `page.goto('/...')` — the spec relies on `use.baseURL` from a `playwright.config.ts` that wasn't applied (either you skipped the config per the layout note, or it was disabled to avoid the spec-import trap). Fix: use absolute URLs in the spec.
+- `Cannot navigate to invalid URL` on a `page.goto('/...')` — the spec relies on `use.baseURL` from a `playwright.config.ts` that wasn't applied (either you skipped the config per the config-less layout note of `octoperf://skills/real-browser-probe/references/translation`, or it was disabled to avoid the spec-import trap). Fix: use absolute URLs in the spec.
 - `playwright.config.ts` imported as a spec → run-time failure on a "no tests in this file" sampler. Fixable via `patch_virtual_user` (`/children/<i>/enabled = false` on the config's `PlaywrightSpecAction`), but **disabling the config also strips `baseURL` / timeouts at run time** — relative URLs in the spec will then break (see above). Better: import the project without a config in the first place.
 
 ### 5. Compose the hybrid scenario

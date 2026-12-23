@@ -1,6 +1,6 @@
 ---
 name: octoperf-monitoring
-description: Use when monitoring servers during an OctoPerf load test — OS, database, web/app server, JMX, Prometheus, New Relic or SLA monitors. Triggers on "monitor my servers during the test", "add a database monitor", "watch CPU/memory on the target", "why does my monitor collect nothing", "add a threshold on a counter". Covers picking an UP agent that reaches the target, the one create_* tool per monitor type, the create-then-configure counter loop (list_monitor_applications → preview_monitor_counters → update_monitor_counters), folders, thresholds and the synchronous connection check. Requires the OctoPerf MCP server.
+description: Use when monitoring servers during an OctoPerf load test — OS, database, web/app server, JMX, Prometheus, New Relic or SLA monitors. Triggers on "monitor my servers during the test", "add a database monitor", "watch CPU/memory on the target", "why does my monitor collect nothing", "add a threshold on a counter". Covers picking an UP agent that reaches the target, the one create_* tool per monitor type, the create-then-configure counter loop (list_monitor_applications → preview_monitor_counters → update_monitor_counters), folders, thresholds and the synchronous connection check. Also covers the project's APM integrations (W3C Trace Context, Dynatrace, AppDynamics, Instana) and the APM_NOT_PROPAGATED warning. Requires the OctoPerf MCP server.
 ---
 
 # Monitoring — watch servers during a load test
@@ -40,13 +40,14 @@ You don't attach a monitor to a scenario — it's automatic:
   time, error rate) — perf alerts while the test runs.
 - The values and alarms show up in the bench **report** (live and final). Read them
   with `get_report_monitors_table_values` (one row per connection of the run: its
-  counters, its alarm count, the worst severity), `get_report_threshold_alarms`
+  counters, its alarm count, the worst severity; `top` caps the rows), `get_report_threshold_alarms`
   (each breach), `get_report_textual_monitors` (string-valued counters), and the
   generic `get_report_*_values` tools for the numeric curves.
 - **The load generators' own counters are not in that table**: the `Host (…)`, `JVM (…)`
   and `K6 Runtime (…)` connections a run creates for each injector are read with
   `get_report_load_generators_values` on the report's `LoadGeneratorsChartReportItem`
-  (`perInjector: true` names the injector behind a peak).
+  (`perInjector: true` names the injector behind a peak; `buckets`, e.g. 60, caps the points
+  of a long run's series).
 - **Adding a monitoring chart to a report is an MCP move too**, not a UI-only one:
   `patch_bench_report` accepts a `LineChartReportItem` whose metric is
   `{id: MONITORING, type: NUMBER_COUNTER}` filtered on `connectionName` and
@@ -100,129 +101,17 @@ connection error if the agent can't reach the target.
 
 ## Configure counters & applications (create-then-configure)
 
-Creation auto-selects reasonable **default** counters for most types — enough for
-OS / DB / SLA monitors. Two things can still leave a monitor collecting nothing:
-
-**Four types auto-select NOTHING at all.** `create_prometheus_monitor`,
-`create_jmeter_monitor`, `create_newrelic_monitor` and
-`create_generic_jmx_monitor` ship no default rules, because their counter set is
-defined by the target (arbitrary Prometheus metric names, an arbitrary MBean tree,
-a New Relic account's metrics) rather than by the type. The monitor is created
-**enabled, reachable, and collecting zero counters** — it simply never appears in
-the report. For these four, `preview_monitor_counters` +
-`update_monitor_counters` is a **required step**, not a refinement. On a target
-exposing hundreds of counters the short path is `preview_monitor_counters` → read
-its `groups` → `update_monitor_counters` with a few family patterns
-(`"prometheus_tsdb_*"`), no need to enumerate every metric name.
-
-Creation **runs the type's connection check first and persists nothing when it
-fails**, so a monitor that exists is one the agent could actually collect from. That
-check is stricter than opening a session: a Linux host answers over SSH and still
-hands back its 44 standard counters while missing the `sysstat` package it needs to
-collect any of them, and that now fails the creation instead of producing a monitor
-that never reports.
-
-Read `selectedCounterCount` on the creation result: **zero means the monitor is a
-silent no-op.** `discoveredCounterCount` tells you which problem you have — a
-non-zero discovery against a zero selection means the selection step is missing,
-while a zero discovery means the target answered but exposed nothing usable.
-
-**Application selection is mandatory for some types**: a Tomcat monitor collects
-nothing useful until you pick the **webapp(s)** to watch. Applications are the
-disks / network interfaces / processes of a Linux host, or the webapps of a Tomcat
-server, …
-
-Configure any existing monitor (this even works post-creation, which the web UI
-does not offer) with three tools:
-
-1. **`list_monitor_applications(monitorId)`** → the applications the monitor can
-   collect counters for (`{type, name}`): a Tomcat server's webapps, a Linux
-   host's disks / NICs / processes, a Windows or IIS host's CPUs / disks / NICs /
-   processes, a SQL Server's databases / locks / plan caches. Empty for the types
-   with no application step (JDBC databases, HTTP, Prometheus, generic JMX, SLA) —
-   an empty list means there is no application to pick, **not** that there is
-   nothing left to do: Prometheus and generic JMX still need the counter step
-   below, more than any other type. The list can be large (e.g. every process on a
-   host) — filter it to what the user actually wants.
-2. **`preview_monitor_counters(monitorId, applications?, patterns?)`** → the
-   counter tree flattened to **slash-joined paths**
-   (`"Network Interfaces / eno1 / Sent Bytes"`) each with `selectedByDefault`
-   (the type's default) and `selected` (what this monitor collects **now** — use
-   it to read back the current selection, or to make an incremental change:
-   re-send the still-`selected` paths plus/minus your edit). Pass the application
-   names you chose to include their counters (required to see e.g. a Tomcat
-   webapp's or a specific NIC's counters). **Narrow a large tree with
-   `patterns`** — `"*"` wildcards matched case-insensitively against the whole
-   path (`"prometheus_tsdb_*"`, `"*eno1*"`). The list is capped at 200 paths:
-   past that `truncated` is true and `groups` returns one ready-to-use pattern
-   per counter family with its path count, so a Prometheus endpoint exposing
-   hundreds of metrics answers with a handful of families to walk instead of a
-   wall of names. The paths the monitor **currently collects are never dropped by
-   the cap**, so the `selected` flags always describe the whole selection and an
-   incremental edit stays safe on a truncated list.
-3. **`update_monitor_counters(monitorId, applications?, counterPaths?)`** →
-   replace the collected counters with the chosen paths. **A folder path keeps
-   its whole subtree** (including thresholds), so `"Network Interfaces / eno1"`
-   keeps every eno1 counter. `counterPaths` accepts the same `"*"` patterns, so
-   `["prometheus_tsdb_*", "go_memstats_*"]` selects two whole families without
-   echoing every path — and it **fails instead of emptying the monitor** when
-   nothing matches. Omit `counterPaths` to reset to the type's default selection.
-   DESTRUCTIVE — it replaces the current selection.
-
-   **A counter that stays selected keeps what the agent cannot rediscover**: its
-   thresholds, the folder the user filed it under, its renamed name and edited
-   description. The counter tree is the user's to organize — discovery only seeds
-   it — so re-running this on a monitor someone has curated in the UI is safe.
-   Counters you leave out are still removed, with their thresholds: send the
-   still-`selected` paths plus/minus your edit, not just your edit.
-
-Select by **path** (names), not by id — the backend regenerates counter ids on
-every discovery. Because selection is a flat named list, choose by *intent*
-("keep CPU %, memory %, and all eno1 counters") and let a pattern carry that
-intent rather than trying to walk a tree path by path. Note process names are not
-unique (many `java`) — selecting one by name includes all of them.
+[octoperf://skills/monitoring/references/counters-and-applications](references/counters-and-applications.md)
+read it when a monitor collects no counter, or when its applications and counters must be chosen:
+the four types that select nothing by default, the three tools that discover and select them,
+and the patterns that narrow a large tree.
 
 ## Organize the counters into folders
 
-A selection is a flat list, and on Prometheus or generic JMX that means dozens of
-counters side by side — readable by nobody. **`organize_monitor_counters(monitorId,
-groups)`** files them into named folders, and this is where you add value the
-platform cannot: name a folder for *what it tells the reader* ("CPU & Memory",
-"TSDB ingestion", "Scrape health"), not for the metric prefix it happens to share.
-
-Each `groups` entry reads `"<folder name> => <counter path or pattern>"`, the
-pattern taking the same `"*"` wildcards. Repeat a folder name to give it several
-patterns:
-
-```
-["CPU & Memory => process_*",
- "CPU & Memory => go_memstats_*",
- "GC => go_gc_*",
- "Scrape health => prometheus_target_*"]
-```
-
-Folders fill in order and a counter joins the first one matching it, so write the
-specific patterns before the broad ones — a later catch-all left with nothing is
-skipped, while a pattern matching **none** of the collected counters fails the
-call before anything moves. A counter no folder matches stays where it is, and a
-moved counter keeps its thresholds. A folder name the tree already uses is reused
-rather than duplicated.
-
-**A pattern matches a counter by its own name as well as by its full path**, here and
-in `set_monitor_thresholds`. Both read the persisted tree, where a counter already
-filed into a folder carries that folder
-(`"WAL & Disk I/O / prometheus_tsdb_wal_writes_failed_total"`), while discovery only
-ever returns the bare `"prometheus_tsdb_wal_writes_failed_total"` — so patterns
-written off a preview keep working on a monitor that has since been organized, and
-re-running a layout is idempotent. Counter names are not unique (a host running
-several `java` processes), and a bare name matches every one of them, exactly as it
-would against the flat discovered tree.
-
-It only rearranges what the monitor already collects — it never changes the
-selection and **never contacts the agent**, so it is fast. It is still
-DESTRUCTIVE on the tree's *shape*: a layout the user arranged in the UI is
-replaced by yours, so prefer it right after creating a monitor rather than on one
-somebody has already organized.
+[octoperf://skills/monitoring/references/counter-folders](references/counter-folders.md)
+read it when the counters of a monitor must be filed into named folders:
+the `organize_monitor_counters` groups syntax, the first-match rule that places each counter,
+and how a pattern matches a counter already filed.
 
 ## Add thresholds
 
@@ -244,7 +133,9 @@ what a metric *means* pays off.
 ```
 
 - `counters` — paths or `"*"` patterns, matched by counter name as well as by full
-  path (see grouping above), so a folder layout never gets in the way.
+  path (see
+  `octoperf://skills/monitoring/references/counter-folders`), so a folder layout
+  never gets in the way.
 - `name` — what the alarm says when it fires, **100 characters at most** (longer
   is rejected). Write it for a reader who did not pick the counters, but keep it a
   label rather than a sentence: it names the alarm in the monitor tree and is
@@ -264,9 +155,9 @@ what a metric *means* pays off.
 
 A threshold already carrying the same name on a counter is **replaced**, so
 re-sending a set tunes it instead of piling up duplicates. It fails without
-writing anything when a pattern matches none of the collected counters. Like
-grouping, it changes neither the selection nor the tree's shape, and never
-contacts the agent.
+writing anything when a pattern matches none of the collected counters. Like the folder grouping of
+`octoperf://skills/monitoring/references/counter-folders`, it changes
+neither the selection nor the tree's shape, and never contacts the agent.
 
 Confirm the limits with the user before setting them — a wrong limit is noise in
 every future report, and it overwrites a same-named threshold they may have tuned
@@ -274,8 +165,9 @@ themselves.
 
 ## Read back what a monitor collects
 
-`get_monitor_counters(monitorId, patterns?)` is the **read side** of the three
-tools above, which all write into the persisted tree. It returns each collected
+`get_monitor_counters(monitorId, patterns?)` is the **read side** of
+`update_monitor_counters`, `organize_monitor_counters` and `set_monitor_thresholds`,
+which all write into the persisted tree. It returns each collected
 counter under its curated path, with its name, description, unit and thresholds —
 and each threshold in the shape `set_monitor_thresholds` accepts, so reading one,
 changing a number and re-sending it is the way to tune alerting. Never contacts the
@@ -313,6 +205,18 @@ network).
   selection — use `update_monitor_counters` for that.
 - **`delete_monitor(monitorId)`** — DESTRUCTIVE; confirm first. Past runs'
   recorded values are unaffected.
+
+## APM integrations belong to the project
+
+An APM integration (`list_apm_integrations`, `create_apm_integration`, `update_apm_integration`,
+`delete_apm_integration`) belongs to the project and applies to every scenario of it: a scenario
+has none of its own. A project holds at most one integration of each kind.
+
+[octoperf://skills/monitoring/references/apm-integrations](references/apm-integrations.md)
+read it when a project gets an integration: the headers each kind adds, the engines and hosts that
+send them, what `tracesPerSecond` and `domains` change, and the `APM_NOT_PROPAGATED` warning.
+
+To find why a slow request of a run is slow in these traces, read `octoperf://skills/apm-trace-investigation`.
 
 ## Typical workflows
 

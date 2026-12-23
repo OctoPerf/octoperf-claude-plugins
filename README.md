@@ -17,11 +17,11 @@ This repo distributes one plugin (`octoperf`) that:
 
 - registers the hosted **OctoPerf MCP server** (`https://api.octoperf.com/mcp`,
   Streamable HTTP, OAuth 2.1 + PKCE + DCR — no API key);
-- installs twenty-two workflow **skills** that drive the MCP tools end-to-end
+- installs twenty-six workflow **skills** that drive the MCP tools end-to-end
   (recording & import, K6 scripting, migration from BlazeMeter / Gatling /
-  LoadRunner / NeoLoad, correlation, validation, scenario composition, SLAs,
-  monitoring, bench reports, scheduling, notifications, on-premise agents,
-  workspaces…);
+  Katalon / LoadRunner / NeoLoad, correlation, validation, scenario composition,
+  live load, SLAs, monitoring, APM traces, bench reports, scheduling,
+  notifications, on-premise agents, workspaces…);
 - ships an `AGENTS.md` reference describing every MCP tool the server
   exposes.
 
@@ -42,6 +42,7 @@ Revoke at any time from **Account → Connected applications** on OctoPerf.
 | MCP server            | `plugins/octoperf/.mcp.json`            | Tools to manage workspaces, projects, VUs, scenarios, bench results |
 | AGENTS.md             | `plugins/octoperf/AGENTS.md`            | Full MCP tool catalogue (also served as `octoperf://templates/agents-md`) |
 | Skills                | `plugins/octoperf/skills/*/SKILL.md`    | Workflow recipes invoked on natural-language triggers              |
+| Skill references      | `plugins/octoperf/skills/*/references/*.md` | Details a skill opens only when it needs them                  |
 
 ## Skills
 
@@ -52,6 +53,7 @@ Revoke at any time from **Account → Connected applications** on OctoPerf.
 | `octoperf-k6-scripting`            | "import my K6 script", "run my k6 test on OctoPerf"                   |
 | `octoperf-blazemeter-migration`    | "migrate from BlazeMeter", "convert my Taurus test"                   |
 | `octoperf-gatling-migration`       | "migrate from Gatling", "convert my Gatling simulation"               |
+| `octoperf-katalon-migration`       | "migrate from Katalon", "import my Katalon project"                   |
 | `octoperf-loadrunner-migration`    | "migrate from LoadRunner", "convert a .usr script"                    |
 | `octoperf-neoload-migration`       | "migrate from NeoLoad", "convert a .nlp project"                      |
 | `octoperf-auto-correlation`        | "correlate the VU", "fix replay errors", "401/403 on replay"          |
@@ -60,6 +62,8 @@ Revoke at any time from **Account → Connected applications** on OctoPerf.
 | `octoperf-sla`                     | "define an SLA", "fail the test if response time > X"                 |
 | `octoperf-monitoring`              | "monitor my servers during the test", "add a database monitor"        |
 | `octoperf-scenario-diagnosis`      | "the load test failed", "why are response times so high"              |
+| `octoperf-live-load-investigation` | "find the breaking point", "how many users can it take"               |
+| `octoperf-apm-trace-investigation` | "why is this request slow", "find the traces of the slow requests"    |
 | `octoperf-bench-reports`           | "what's the right tool for this widget", widget metric questions      |
 | `octoperf-report-item-editing`     | "change the metrics of this report widget", "add a filter"            |
 | `octoperf-export-bench-report-pdf` | "export the report as PDF", "print the bench report"                  |
@@ -68,6 +72,7 @@ Revoke at any time from **Account → Connected applications** on OctoPerf.
 | `octoperf-notifications`           | "notify Slack when a test fails", "open a JIRA ticket on failure"     |
 | `octoperf-onpremise-agent`         | "run from my own machines", "install an on-premise agent"             |
 | `octoperf-workspace`               | "add someone to the workspace", "change member permissions"           |
+| `octoperf-octopet-demo`            | "demo", "OctoPet", "a failing shop to diagnose"                       |
 | `octoperf-async-polling`           | invoked automatically by any skill that has to poll a `taskId` result |
 
 

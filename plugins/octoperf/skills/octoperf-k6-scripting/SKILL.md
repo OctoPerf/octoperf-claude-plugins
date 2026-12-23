@@ -120,53 +120,28 @@ setting a VU count is a no-op. A threshold's `abortOnFail` is cleared unless the
 K6 profile sets `abortOnFail`: the threshold is still evaluated and reported, and
 the test runs its whole load.
 
+Each profile run by duration runs one `constant-vus` scenario, sized to its peak raised by the live
+load margin (the scenario's `extraVusPercent`). It stops at the profile's planned end unless the
+test is extended live: the steering stops it there, and the margin's extra time is only allowed,
+not run. OctoPerf follows the profile's curve by holding the
+extra VUs at the start of an iteration, until the curve needs them. Live load changes
+(`set_live_load_target`, `hold_live_load`, `scale_live_load`, `extend_live_load`) apply to k6 the
+same way. Before a change, `get_live_load_state` gives each profile's expected users, its measured
+users (`measuredVus`: the users its load generators last reported, null when none did lately, capped
+at the target), its caps and its end, counted from its own first request of the main phase. For k6, `measuredVus`
+equals the target: k6 keeps its margin allocated and reports the steered level. A VU a descent
+removes finishes its current iteration, and a VU the curve brings back runs its iteration at
+once, so `__ITER`, `exec.scenario.iterationInTest` and `row()` never skip a value.
+`iteration_duration` excludes the wait. OctoPerf's report excludes the waiting VUs, but k6's own
+thresholds on `iteration_duration`, `iterations` or `vus`, its end-of-test summary and its CSV
+still count them: put thresholds on HTTP metrics or checks when the scenario has a live load
+margin or the load changes live.
+
 ## Importing a script that declares its own load
 
-`import_k6_virtual_user` stores the `options` as written, and the run drops the load half of
-them. So right after the import, turn that half into the scenario with
-`create_scenario_from_k6_options` — the backend converts it, never guess it by hand:
-
-1. **With `k6` installed**, run on the user's machine, where the script belongs:
-   ```
-   k6 inspect --execution-requirements <entrypoint>
-   ```
-   and pass the JSON it prints on stdout as `options`, untouched, with the entrypoint's file name as
-   `entrypointFileName` — the profiles run that script, whose exported functions `exec` names. The flag is not
-   optional:
-   it makes K6 derive `scenarios` from the `vus` / `duration` / `iterations` / `stages`
-   shortcuts, and `scenarios` is the only field the tool reads. Without it, a script using the
-   shortcuts comes back as `NO_SCENARIOS`.
-2. **Without `k6`**, transcribe the script's `options` into that shape yourself — one entry per
-   scenario under `scenarios`, the shortcuts written as the scenario K6 derives from them:
-   `vus` + `duration` → `{"executor": "constant-vus", "vus": …, "duration": …}`, `stages` →
-   `{"executor": "ramping-vus", "startVUs": <vus>, "stages": […]}` (`startVUs` only when the script sets
-   `vus`), `vus` + `iterations` → `{"executor": "shared-iterations", "vus": …, "iterations": …}`. Durations
-   are strings (`"30s"`, `"1m30s"`); leave out what the script leaves to the K6 default — no count below zero.
-
-Each K6 scenario becomes one profile named after it, running its `exec` function with its `env`
-and `gracefulStop`, on the `providerId` and `location` you pass: the workspace's own from
-`list_docker_providers_by_workspace`, or a public one from `list_public_docker_providers`.
-Then report every `unconverted`
-entry, by `kind`; its `outcome` says what became of the scenario — `NOT_CONVERTED` (no profile),
-`APPROXIMATED` or `IGNORED` (the profile runs, without that setting):
-
-| `kind` | What happened | What to tell the user |
-|---|---|---|
-| `NO_SCENARIOS` | nothing was read | re-run `k6 inspect` **with** `--execution-requirements` |
-| `OPEN_MODEL` | no profile for this scenario | `constant-arrival-rate` / `ramping-arrival-rate` target a rate, an OctoPerf profile a number of concurrent users. Name the rate and let them pick a user count — then `create_scenario_ramp_up` or `patch_scenario`. Never turn a rate into users silently |
-| `UNKNOWN_EXECUTOR` | no profile for this scenario | the executor does not exist in K6 2.x (`externally-controlled` among them): ask what load they meant |
-| `SHARED_ITERATIONS` | approximated | K6 shares one stock of iterations, a fast VU taking more; the profile gives each VU the stock divided by the VUs, rounded up. Say it as an approximation |
-| `START_TIME_WITH_ITERATIONS` | `startTime` dropped | an iteration-based profile starts with the test |
-| `GRACEFUL_RAMP_DOWN` | dropped | OctoPerf stops ramped-down VUs at once, so the test lasts what the scenario announces |
-| `SCENARIO_TAGS` | dropped | the samples carry OctoPerf's tags |
-
-A scenario without `gracefulStop` or `gracefulRampDown` gets OctoPerf's zero rather than K6's 30
-seconds, silently: only an explicit non-zero `gracefulRampDown` is reported. `octoperf://skills/scenario-composition` covers editing the profiles
-afterwards.
-
-Say the rest plainly, once: the script's `vus`, `duration`, `iterations`, `stages` and
-`scenarios` are ignored at run time — `sanity_check_virtual_user` warns about the same thing — so
-after the import the scenario is the only place the load lives.
+[octoperf://skills/k6-scripting/references/declared-load](references/declared-load.md): read it
+when the script's `options` declare their own load, before turning that load into a scenario, and
+for each `kind` that `create_scenario_from_k6_options` reports as `unconverted`.
 
 ## Script skeleton
 
@@ -185,6 +160,11 @@ export default function () {
   check(res, { 'logged in': r => r.status === 200 });
 }
 ```
+
+Before writing a script from scratch, `list_snippets` (with `language` `K6`)
+and `get_snippet` give ready-made K6 code, built-in or shared by the
+workspace: replace its `${1:default}` tab stops with their value before
+writing it into the virtual user.
 
 ## Workflow — write, check, validate
 

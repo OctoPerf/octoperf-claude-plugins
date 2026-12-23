@@ -3,7 +3,7 @@
   "name": "io.github.OctoPerf/octoperf",
   "description": "Drive OctoPerf load testing from any AI agent: import, edit, validate, run scenarios, read metrics.",
   "status": "active",
-  "version": "1.0.0",
+  "version": "18.1.0",
   "websiteUrl": "https://api.octoperf.com/doc/mcp/",
   "repository": {
     "url": "https://github.com/OctoPerf/octoperf-claude-plugins",

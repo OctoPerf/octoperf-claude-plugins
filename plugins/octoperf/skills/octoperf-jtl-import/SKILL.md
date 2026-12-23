@@ -15,9 +15,12 @@ POST. Work in this order.
 
 ## 1. Check the format before anything else
 
-**The archive must be a `.zip`.** Nothing else is unpacked — a bare
-`.jtl`, a `.tar.gz`, a `.7z` all come back as
-`only .zip files are accepted`.
+**The archive must be a `.zip`.** A file that is not an archive, a bare
+`.jtl` for instance, comes back as
+`Not a readable archive: upload the JTL files in a .zip.` A zip holding
+no file comes back as `The archive holds no JTL file.`, and one whose
+files hold only their header row as
+`The archive holds no JTL sample: each file has only its header row.`
 
 **The JTL files inside must be CSV, not XML.** Look at the first line:
 if it starts with `<?xml`, stop and say so. There is no converter — the
@@ -106,7 +109,11 @@ them.
    single-use.
 2. POST the zip as `multipart/form-data`, one part named `file`,
    Content-Type `application/zip`, the archive's name in
-   Content-Disposition.
+   Content-Disposition. The POST checks the archive first: a refusal
+   answers **400** `{type, message}` naming the problem (not a zip,
+   empty, no file, header rows only, a missing column), with nothing
+   created and no task. The single-use URL is spent: fix the archive
+   and call `import_jtl_report` again for a new one.
 3. The response is `{taskId, benchResultId, reportName}` — the import is
    already running.
 4. Poll `get_task_result(taskId)` every 2–3 seconds. A big archive takes
@@ -115,9 +122,9 @@ them.
    the report whose `benchResultIds` contains `benchResultId`. Hand the
    user its `url`.
 
-On `FAILED`, the `message` carries the backend error. The two you will
-actually see are the missing-column message and the `.zip` refusal,
-both naming the file at fault.
+On `FAILED`, the `message` carries the backend error. The refusals of
+step 2 never reach the task: a `FAILED` carries what only the
+full parse finds, naming the file at fault.
 
 ## 6. Say what the report does not contain
 
