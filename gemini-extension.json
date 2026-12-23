@@ -1,6 +1,6 @@
 {
   "name": "octoperf",
-  "version": "1.0.0",
+  "version": "18.1.0",
   "description": "Drive the OctoPerf load-testing platform from Gemini CLI: import, edit, validate, run scenarios, read metrics. Hosted remote server, OAuth 2.1, no API key.",
   "mcpServers": {
     "octoperf": {
