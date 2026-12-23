@@ -147,63 +147,9 @@ afterwards. Only migrate the folders actually referenced by a test.
 
 ## 6. Test data sets
 
-A test's `dependencies.data` (from `GET /api/v4/tests/{testId}`) is a
-BlazeMeter Test Data Model. Read it before acting: it decides which of
-three cases you are in, and two of them need no work at all.
-
-### First, look at what the import already did
-
-**A JMeter script usually declares its own CSV.** If the `.jmx` holds a
-`CSVDataSet`, `upload_jmx_virtual_user` has already created the matching
-OctoPerf variable — with the column names **the script actually
-substitutes**. Call `list_project_files` and `list_variables` after §4
-and before creating anything.
-
-Creating a second variable over the same file is a real defect, not
-untidiness: `sanity_check_virtual_user` reports *"File x.csv is used by
-multiple csv variables. This can lead to unpredictable behavior."*
-
-**The `.jmx` wins over the data model.** The two name their columns
-independently, and only the script's names are referenced by its
-requests. A test whose TDM model maps `user1, pass` while the
-`CSVDataSet` declares `variableNames = login,password` resolves
-`${login}` and `${password}` at runtime — `${user1}` appears nowhere.
-Grep the script before trusting a name from the model.
-
-### Then, the three cases
-
-| `dependencies.data` | What to do |
-|---|---|
-| absent | Nothing — the data files of §4 are the whole story |
-| `datasources[].type == "csv"` naming a file already in `/tests/{id}/files` | **No TDM call.** The CSV is downloadable like any other test file; the model only supplies metadata |
-| a generator with no backing file | The data is synthesised at run time — see below |
-
-The middle case is the common one, and the model is worth reading even
-when the variable already exists: `targets.*.columnMapping` gives the
-column order, `delimiter`, `fileEncoding`, `quoted` and `isHeadless` its
-parsing. `isHeadless: true` means **no header row** — pass
-`ignoreFirstLine=false`, and do not mistake a first line that looks like
-a header for one.
-
-### Only for a real generator: ask first
-
-Materialising synthesised data means calling `tdm.blazemeter.com`. That
-is the one call in this migration whose presence in BlazeMeter's
-*published* API reference could not be confirmed, and the user's
-Perforce agreement requires published APIs only. Offer both, and let the
-user choose:
-
-- **Export from the UI** (preferred): the user downloads the data set as
-  CSV and hands you the file.
-- **Generate via the API**: only if the user says their agreement allows
-  it.
-
-Either way, finish with `upload_project_file` then
-`create_csv_variable`, and **namespace the variable** — OctoPerf
-variables are project-scoped while BlazeMeter data sets are
-test-scoped, so two migrated tests using `username` collide silently.
-Prefix with the test name and say which VUs now reference a renamed
-variable.
+[octoperf://skills/blazemeter-migration/references/test-data-sets](references/test-data-sets.md)
+read it when a test has a `dependencies.data` model, or a CSV its JMX already declares, before
+a variable or a data file is created: the three data cases and what each one needs.
 
 ## 7. Taurus tests
 
@@ -234,65 +180,23 @@ scenarios:
   needs `patch_virtual_user` against `octoperf://schema/vu` afterwards.
   Say how much of it you rebuilt.
 
-The `execution` block is also the load profile — §8 reads it the same
-way it reads a JMeter test's `executions`.
+The `execution` block is also the load profile — the reference
+`octoperf://skills/blazemeter-migration/references/load-profiles` reads it the same way it
+reads a JMeter test's `executions`.
 
 ## 8. Load profiles become scenarios
 
-Stopping at the design leaves the user with Virtual Users and no way to
-run them. The numbers are right there — use them.
-
-A test's `executions[]` array (or `overrideExecutions[]` when the user
-overrode the script's own thread groups) carries the load:
-
-```json
-{
-  "concurrency": 20,
-  "rampUp": "1m",
-  "holdFor": "19m",
-  "steps": 0,
-  "locations": { "us-east-1": 20 },
-  "executor": "jmeter"
-}
-```
-
-`rampUp` and `holdFor` are **duration strings** (`"30s"`, `"1m"`,
-`"2h"`); the OctoPerf tools take **seconds**. Convert, do not pass the
-string through.
-
-| BlazeMeter | OctoPerf tool |
-|---|---|
-| `steps` absent, `0` or `1` | `create_scenario_ramp_up` — `users`, `rampUpSec`, `holdForSec` |
-| `steps` > 1 | `create_scenario_stairs` — the same plus `stepCount` |
-
-BlazeMeter has no ramp-down, so `create_scenario_ramp_up_down` never
-comes from a migration — only from a user asking for one.
-
-Two mappings that are not one-to-one, and that you must state rather
-than guess:
-
-- **Locations.** BlazeMeter's `us-east-1` is a BlazeMeter region, not an
-  OctoPerf one. Call `list_docker_providers_by_workspace` and
-  `list_public_docker_providers`, show the
-  user the providers and locations they actually have, and let them
-  choose. An unknown location is refused by the tool.
-- **Concurrency.** BlazeMeter's `concurrency` is per location and is
-  split across them; OctoPerf's `users` applies to **each** user
-  profile, so the total is `users × virtualUserIds.size()`. If you
-  spread one BlazeMeter test over several OctoPerf locations, divide.
-  Show the arithmetic and the resulting total.
-
-`configuration.plugins.thresholds` holds the test's failure criteria.
-They do not convert — rebuild them as an OctoPerf SLA profile with
-`octoperf-sla` if the user wants them, and list them in the report
-either way.
+[octoperf://skills/blazemeter-migration/references/load-profiles](references/load-profiles.md)
+read it when a test's `executions` load must become an OctoPerf scenario: the duration conversion,
+the ramp-up or stairs tool, and the location and concurrency mappings to state in the report.
 
 ## 9. Validate before declaring victory
 
 An import that has never run is not a migration.
 
 1. `sanity_check_virtual_user` on each new VU — it catches the variable
-   collisions from §6 and the missing data files from §4.
+   collisions from `octoperf://skills/blazemeter-migration/references/test-data-sets`
+   and the missing data files from §4.
 2. `validate_virtual_user`. Expect the first run to be red on any real
    project.
 3. `octoperf-validation-triage` to group the failures, then

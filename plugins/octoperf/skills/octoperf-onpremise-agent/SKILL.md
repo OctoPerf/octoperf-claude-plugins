@@ -56,9 +56,10 @@ locations of a scenario): `AGENTS_SHARING_A_MACHINE` names the agents up that se
 Docker containers, compared with the agents of every provider assigned to the workspace; their ids
 are those of `list_provider_agents`. `sanity_check_provider` also tells a memory per agent declared under half the
 memory of the smallest agent alone on its machine (`MEMORY_UNDER_DECLARED`): it splits the load
-into more load generators than needed. It answers 403 for a provider the caller cannot read — a
-public provider of another workspace is never checked —, 404 for one not assigned to the
-workspace, 400 for one that is not on-premise: an empty list always means nothing to fix. Do **not** trust `remoteAddr` for this — it is often a Docker-internal
+into more load generators than needed, and a name shared with another provider the workspace sees
+(`PROVIDER_NAME_DUPLICATED`), only on the providers the caller can rename. It answers 403 for a
+provider the caller cannot read — a public provider of another workspace is never checked —, 404
+for one not assigned to the workspace: an empty list always means nothing to fix. Do **not** trust `remoteAddr` for this — it is often a Docker-internal
 `172.17.0.x` address shared by unrelated agents.
 
 ## Sizing dialogue — ask, propose, default
@@ -76,7 +77,7 @@ Drive the conversation around capacity; keep memory tuning for edge cases.
    "~800 VUs per 8 GB machine → about 13 agents in Paris". Be honest: on-premise
    capacity is the machines *you* provide.
 3. **Default** everything else. On-premise defaults are sensible (RAM 4096 MB,
-   90 % usable, 8 MB/VU JMeter, 1024 MB/VU real-browser, no slot limit). Do
+   90 % usable, 8 MB/VU JMeter, 512 MB/VU real-browser, no slot limit). Do
    **not** interrogate the user about individual memory fields.
 4. **Tune only on symptoms** (edge case): raise `vuMb` / `heavyVuMb` /
    `realBrowserVuMb` only when the user reports a very heavy VU, or sees load
@@ -91,8 +92,11 @@ Drive the conversation around capacity; keep memory tuning for edge cases.
    location's latitude/longitude from its city/region name; names are lowercase
    `a-z0-9_-`, e.g. `paris`, `new_york`, `ile_de_france`). Leave memory params
    unset unless the sizing dialogue called for a change.
-3. For **each machine** at a location, `get_onpremise_agent_command`
-   (providerId + location) → give the user the `docker run` command. Agents run
+3. For **each machine** at a location, `get_onpremise_docker_agent_command`
+   (providerId + location) → give the user the `docker run` command; for a
+   Kubernetes cluster, `get_onpremise_kubernetes_agent_command` gives the Helm
+   commands instead (one agent per node that runs load generators, a new call
+   per node). Agents run
    on **Linux** — strongly recommend a Linux host (the install guide is
    Linux-only). The machine needs a container runtime: if Docker is not
    installed, tell them to run `wget -qO- https://get.docker.com/ | sh` first.
@@ -128,8 +132,10 @@ more agents, or bigger ones, at that location.
 - **Rename** a location: `update_provider_location` with `newName`. Agents are
   bound to the location *name*, so a rename **orphans** them — the result lists
   `orphanedAgents`. For each: run its `uninstallCommand`
-  (`sudo docker rm -f <name>`) on its machine, then `get_onpremise_agent_command`
-  for the new name and reinstall.
+  (`sudo docker rm -f <name>`) on its machine — or, for a Kubernetes agent, its
+  `helmUninstallCommand` (`helm uninstall <name> --namespace octoperf`) — then
+  `get_onpremise_docker_agent_command` (or
+  `get_onpremise_kubernetes_agent_command`) for the new name and reinstall.
 - **Remove** a location: `remove_provider_location`. Same orphaning — remove the
   returned `orphanedAgents` from their machines.
 
@@ -137,7 +143,9 @@ more agents, or bigger ones, at that location.
 
 An on-premise agent runs on the user's own machine, so the clean way to remove
 one is the `uninstallCommand` from `list_provider_agents`
-(`sudo docker rm -f <name>`), run on that machine. (The REST terminate path is
+(`sudo docker rm -f <name>`), run on that machine; for an agent installed on
+Kubernetes with `get_onpremise_kubernetes_agent_command`, the `helmUninstallCommand`
+(`helm uninstall <name> --namespace octoperf`). (The REST terminate path is
 peer-operated — it needs a second agent — so it does not fit a single local
 agent.)
 
@@ -146,6 +154,6 @@ agent.)
 Docker on Linux only (strongly recommended host). Podman works with the
 generated command too — see
 <https://api.octoperf.com/doc/on-premise-agent/provider-type/on-premise/#im-using-podman-instead-of-docker>.
-Kubernetes and Windows (Vagrant) agents are not covered. For those, point the
+Windows (Vagrant) agents are not covered. For those, point the
 user to the OctoPerf on-premise docs:
 <https://api.octoperf.com/doc/on-premise-agent/providers/>.

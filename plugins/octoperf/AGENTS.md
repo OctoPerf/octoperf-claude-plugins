@@ -16,7 +16,7 @@ The server speaks OAuth 2.1 + PKCE + DCR. There is **no API key**; every
 tool call carries a short-lived JWT minted from your user identity.
 
 **Claude Code — quickest path: the official plugin.** It bundles the MCP
-server registration, this `AGENTS.md`, and the twenty-one workflow skills in
+server registration, this `AGENTS.md`, and the workflow skills in
 one install:
 
 ```text
@@ -70,17 +70,20 @@ All tools are also exposed as same-named MCP prompts (slash commands
 ### Discovery
 
 **Start every session with `get_current_user`**, then open your first reply with
-one line naming the account and whether it administers the platform — "You are
-connected to OctoPerf as alice@corp.com (platform administrator)" — before
-answering what was asked. Once per session, in the user's language. Several
-OctoPerf servers (local, preprod, SaaS) can be registered at once and nothing
-else distinguishes them — and the same account is `ADMIN` on one workspace and
-`VIEWER` on the next, so this is also how you know what you may do before you
-attempt it.
+one line naming the platform, the account and whether it administers the
+platform — "You are connected to the OctoPerf SaaS (https://api.octoperf.com/ui,
+18.1.0) as alice@corp.com (platform administrator)" — before answering what was
+asked. Once per session, in the user's language. Several OctoPerf servers
+(local, preprod, SaaS) can be registered at once and nothing else distinguishes
+them — and the same account is `ADMIN` on one workspace and `VIEWER` on the
+next, so this is also how you know what you may do before you attempt it. Its
+`platform.deployment`, `SAAS` or `SELF_HOSTED`, says which case applies wherever
+this guide or a skill describes both, and a tool that works on the SaaS only is
+not listed by a self-hosted server.
 
 | Tool                                  | Purpose                                                |
 |---------------------------------------|--------------------------------------------------------|
-| `get_current_user`                    | Who this session is connected as: account id, `username` (the e-mail the member tools address it by), `platformAdmin`, and every workspace with the role held there |
+| `get_current_user`                    | Who this session is connected as: account id, `username` (the e-mail the member tools address it by), `platformAdmin`, every workspace with the role held there, and the `platform` (web UI address, version, `SAAS` or `SELF_HOSTED`) |
 | `list_workspaces`                     | Workspaces the user is a member of, each with the `role` the connected account holds on it |
 | `list_projects_by_workspace`          | DESIGN projects in a workspace                         |
 | `list_scenarios_by_project`           | STANDARD-mode scenarios of a project                   |
@@ -100,7 +103,7 @@ workspace or changing what they can do.
 | `create_workspace`    | New workspace — its own members and load-generator providers. **Not deletable from here, and not self-service**: removal goes through the platform administrator (on-premise) or an OctoPerf support request (SaaS). Create one only for a separate set of members or load generators; to merely group work, `create_project` in an existing workspace |
 | `update_workspace`    | Rename / re-describe a workspace (Admin role required) — the name is what every member sees in the switcher; membership, projects, providers and notifications untouched |
 | `list_workspace_members` | Who has access to a workspace and with which role — members are named by the e-mail their account is registered under |
-| `get_current_user`    | Which account the session is authenticated as, and its role on each workspace — the way to know whether a member change is about to hit yourself |
+| `get_current_user`    | Which account the session is authenticated as, its role on each workspace — the way to know whether a member change is about to hit yourself — and the platform it is connected to |
 | `add_workspace_member` | Give an **existing** OctoPerf account access — **not an invitation**, an unknown address is refused and nothing is e-mailed; arrives as VIEWER unless a role is passed |
 | `set_workspace_member_role` | **Destructive** — replace a member's access with ADMIN / TESTER / TEST_EXECUTOR / VIEWER; a workspace keeps at least one admin, and a user stays admin of at least one workspace |
 | `remove_workspace_member` | **Destructive** — take a member's access away (account and other workspaces untouched); the last admin cannot be removed |
@@ -124,21 +127,75 @@ able to hit the app under test (internal/private targets the Cloud can't) and
 must **not** be the machine hosting that app. Read
 `octoperf://skills/onpremise-agent` before using these.
 
+| Tool                                     | Purpose                                                                                          |
+|------------------------------------------|--------------------------------------------------------------------------------------------------|
+| `create_onpremise_docker_provider`       | New PRIVATE on-premise provider with one or more named locations (name + lat/long)               |
+| `add_provider_location`                  | Add a location to an existing provider                                                           |
+| `update_provider_location`               | Rename / move a location — **renaming orphans its agents** (returns `orphanedAgents`)            |
+| `remove_provider_location`               | **Destructive** — drop a location; its agents are orphaned                                       |
+| `get_onpremise_docker_agent_command`     | The `docker run` command to install an agent on a machine for a provider location                |
+| `get_onpremise_kubernetes_agent_command` | The `helm install` commands to install a Kubernetes agent (one per node) for a provider location |
+| `list_provider_agents`                   | Agents of a provider (state, host) + per-agent uninstall command (Docker or Helm)                |
+| `sanity_check_provider`                  | Agents sharing a machine, memory per agent declared too low, a name shared with a provider       |
+
+### Static IPs & dedicated IPs
+
+A cloud provider (AWS, DigitalOcean, Azure) can hold static IPs its load
+generators send their traffic from. Dedicated-IP providers are the ones the
+OctoPerf SaaS manages for customers who need fixed source IPs: listing them is
+for OctoPerf administrators only, and a self-hosted server does not list
+`list_dedicated_ip_providers`: a self-hosted OctoPerf has none.
+
 | Tool                              | Purpose                                                                                     |
 |-----------------------------------|---------------------------------------------------------------------------------------------|
-| `create_onpremise_docker_provider`| New PRIVATE on-premise provider with one or more named locations (name + lat/long)          |
-| `add_provider_location`           | Add a location to an existing provider                                                       |
-| `update_provider_location`        | Rename / move a location — **renaming orphans its agents** (returns `orphanedAgents`)        |
-| `remove_provider_location`        | **Destructive** — drop a location; its agents are orphaned                                   |
-| `get_onpremise_agent_command`     | The `docker run` command to install an agent on a machine for a provider location           |
-| `list_provider_agents`            | Agents of a provider (state, host) + per-agent uninstall command                            |
-| `sanity_check_provider`           | Agents sharing a machine, memory per agent declared too low, vs the workspace's providers   |
+| `list_dedicated_ip_providers`     | OctoPerf SaaS administrators: the dedicated-IP providers (id, driver, locations)            |
+| `list_static_ips_by_provider`     | Static IPs of a provider: address, region, zone, attached instance                          |
+| `release_static_ips`              | **Destructive** — release IPs at the cloud, one after the other; returns released and failed |
+
+### Administration — maintenance tasks & reports
+
+The background maintenance tasks of the platform, the orphan cleanups among them, run only when an
+OctoPerf platform administrator launches them: anyone else is refused (403).
+`list_maintenance_tasks` names the tasks a node runs, each with its `description`, what a run of it
+does, its `defaults`, the settings a launch starts from, whose `@type` says the kind of run, and the
+run in progress of each. `run_maintenance_task` launches any of them with its `defaults`, the live
+load waste review among them. `run_cleanup_task` launches a task whose defaults are
+`CleanupSettings`, in the background, with a `mode` (DRY_RUN counts what it would delete and deletes
+nothing, DELETE deletes), a `maxPercent` (the share of the examined entities a run may delete, from
+0 to 100) and an optional `maxPerSecond` (the pace, at least 0.5; omitted for an unpaced run): start
+from the defaults, and DRY_RUN first. A run over its `maxPercent` deletes nothing and reports
+OVER_LIMIT: review its report, then launch it again with a higher `maxPercent`.
+`stop_maintenance_task` asks a running one to stop at its next deletion. Each run of a maintenance
+task leaves a report: a status (COMPLETED; OVER_LIMIT when a sweep found more than its `maxPercent`
+and stopped before deleting; STOPPED when an administrator stopped it; or FAILED), a mode (APPLY
+when it changed what it found, as a cleanup launched with DELETE does, or DRY_RUN when it only
+counted what it would change), a one-line summary, and markdown details (for a cleanup, one line
+per sweep: what it deleted or repaired, what it spared, why it stopped).
+`list_maintenance_reports` reads those reports to audit a run.
+
+| Tool                              | Purpose                                                                                               |
+|-----------------------------------|-------------------------------------------------------------------------------------------------------|
+| `list_maintenance_tasks`          | Administrators: maintenance tasks a node runs, with their description, `defaults` and run in progress |
+| `stop_maintenance_task`           | Administrators: ask a running task to stop at its next deletion; 404 unknown, 409 idle                |
+| `run_cleanup_task`                | **Destructive** — launch a cleanup: DRY_RUN deletes nothing, DELETE deletes; 409 if it runs           |
+| `run_maintenance_task`            | **Destructive** — launch any task with its `defaults`; 404 unknown, 409 if it runs                    |
+| `list_maintenance_reports`        | Administrators: the latest maintenance reports, newest first, of a task or of every task              |
+
+### Administration — runtime settings
+
+`list_settings` reads the settings an administrator changes at runtime, for the whole cluster, and
+`update_setting` changes one, at once on every node.
+
+| Tool                              | Purpose                                                                                     |
+|-----------------------------------|---------------------------------------------------------------------------------------------|
+| `list_settings`                   | Administrators: the settings changed at runtime, with their current and default values       |
+| `update_setting`                  | **Destructive** — change one cluster-wide at once; 404 unknown key, 400 refused value        |
 
 ### Virtual User — read & inspect
 
 | Tool                                       | Purpose                                                                 |
 |--------------------------------------------|-------------------------------------------------------------------------|
-| `get_virtual_user`                         | Full action tree (heavy — polymorphic children, headers, postData, …)   |
+| `get_virtual_user`                         | Full action tree (heavy — polymorphic children, headers, postData, …); for a run's step order, read `get_report_tree_values` rows instead |
 | `describe_virtual_user`                    | Compact `VirtualUserListing` (id, name, tags, timestamps, `url` deep-link) — chain after a presigned import to surface the UI link |
 | `sanity_check_virtual_user`                | Static design checks — non-destructive, no credit cost                  |
 | `get_virtual_user_validation_index`        | Runs per action, in tree order, each named as the UI names it           |
@@ -167,6 +224,8 @@ Imports split in two shapes:
   under `virtualUser` (its `id`, `url`…) and `requests`, how many HTTP
   requests (URL list, crawled links included) or navigation steps
   (WebDriver) the import created.
+  `convert_playwright_trace_to_virtual_user` answers the same way, from the
+  traces of a validation run (a bench result) instead of a parameter.
 
 Every import names a new Virtual User after its source — the host of
 the first URL, the spec or script file, the collection, the project's
@@ -181,6 +240,7 @@ given; there is no need to rename a Virtual User after importing it.
 | `import_har_virtual_user`         | upload   | HAR capture; a `containerTimeline` part names the containers                             |
 | `import_postman_virtual_user`     | upload   | Postman v2.1 JSON                                                                        |
 | `import_playwright_virtual_user`  | upload   | Single `.spec.ts` file, named after it; add helpers / `package.json` afterwards via `patch_virtual_user` |
+| `convert_playwright_trace_to_virtual_user` | direct | Playwright traces of a validation run (`validate_virtual_user`), one container per top-level `test.step()`; answers `{virtualUser, requests}` |
 | `import_k6_virtual_user`          | upload   | One `files` part per `.js` / `.ts` source, named as the scripts import them. Read `octoperf://skills/k6-scripting` **before writing the scripts** — the project's variables reach them through `__ENV` and a generated `./octoperf.js`, and `octoperf.js` / `__octoperf_*` are reserved names |
 | `upload_jmx_virtual_user`         | upload   | JMeter `.jmx` (creates one or more VUs)                                                  |
 | `analyze_neoload_project`         | upload   | NeoLoad archive → portability assessment, writes nothing. Run it **before** importing    |
@@ -188,9 +248,12 @@ given; there is no need to rename a Virtual User after importing it.
 | `analyze_loadrunner_project`      | upload   | Zipped VuGen script folder → portability assessment, writes nothing. Ship `data/` with it |
 | `import_loadrunner_virtual_user`  | upload   | Zipped VuGen script folder + its `.lrs` (VUs + servers + variables + `.dat` + scenarios)  |
 | `analyze_gatling_project`         | upload   | Zipped Gatling project (Java, Scala or Kotlin simulations) → what converts to a K6 Virtual User, writes nothing |
+| `analyze_katalon_project`         | upload   | Zipped Katalon Studio project (the folder holding its `.prj`) → inventory, route of each test case, what needs a human, the execution `profiles` it holds, writes nothing |
+| `import_katalon_virtual_user`     | upload   | Zipped Katalon Studio project → HTTP VUs (Web Service) and Playwright VUs (Web UI) + servers + variables + data files; `providerId` adds one scenario; `profile` converts with one of the `profiles` instead of the default |
 | BlazeMeter tests                  | agent    | No import tool — you call the BlazeMeter API yourself, then reuse `upload_jmx_virtual_user` / `upload_project_file`. Read `octoperf://skills/blazemeter-migration` |
-| `import_urls_virtual_user`        | in-proc  | URL list → HTTP VU; `CRAWL` (default) adds each page's same-host `<a href>` links, one level, 20 per URL — never images, CSS or scripts |
+| `import_urls_virtual_user`        | in-proc  | URL list → HTTP VU; `CRAWL` (default) adds each page's same-host `<a href>` links, one level, 20 per URL — never images, CSS or scripts; CRAWL fetches no link from loopback, link-local or cloud metadata targets |
 | `import_webdriver_virtual_user`   | in-proc  | URL list → browser VU                                                                    |
+| `create_sample_virtual_user`      | in-proc  | OctoPet sample VU of one engine (`JMETER`, `K6`, `PLAYWRIGHT`): a buyer journey on pet.octoperf.com, with its variables and SLA profile; a new VU, runs nothing |
 | `update_virtual_user`             | —        | Edit metadata (name/description/tags); tree untouched                                    |
 | `backup_virtual_user`             | —        | Duplicate a VU + tag it `backup` before a risky change (no VU versioning in OctoPerf)    |
 | `export_virtual_user`             | download | The VU in its original format, as a ZIP that runs locally as is — the quickest way to reproduce or debug outside OctoPerf: the generated `.jmx` + every project file in `resources/`, as on a load generator (`jmeter -n -t`, one iteration of one user, secrets as `-JNAME=value`), the Playwright files (`npx playwright test`), or a K6 folder (`k6 run`, local `octoperf.js` + the CSV files). Secrets are never exported |
@@ -224,8 +287,8 @@ OctoPerf equivalent and hands back everything else in `unconverted`,
 each entry carrying a `kind`, the `marker` planted in the tree where there
 is one, and — for most kinds — a `facts` object holding the values to act
 on. No entry carries prose: the sentence saying what happened, and what to
-do about it, is the skill's section for that `kind`. What to *do*
-about each kind — which of the three container modes rebuild, why a
+do about it, is the skill's entry for that `kind`, in the reference its
+table names. What to *do* about each kind — which of the three container modes rebuild, why a
 streamed request cannot, where an SLA profile has to be attached, which
 counters to select on a recreated monitor — lives in the skill and
 nowhere else. Without it you have the findings and not the playbook.
@@ -237,6 +300,24 @@ closed load (`create_scenario_from_k6_options`), and validated.
 `analyze_gatling_project` answers with `octoperf://schema/gatling-assessment`:
 the portability verdict, one summary per simulation with its injection steps,
 and every construct with no K6 counterpart by source and line.
+
+`analyze_katalon_project` reads a Katalon Studio project without converting it
+and answers with `octoperf://schema/katalon-assessment`: a provisional
+portability verdict, the inventory, the route of each test case (Web Service,
+Web UI, mixed, mobile, Windows or none), the execution profiles the project
+holds (`profiles`), and what needs a human, kind by kind. Run it first. Pass
+`profile` with one of those names to either tool to use that profile's
+GlobalVariable values instead of the default; an unknown name is refused, with
+the profiles the project has. `import_katalon_virtual_user` then converts the
+project: Web
+Service test cases become HTTP Virtual Users, Web UI test cases Playwright
+Virtual Users, with their servers, variables and data files. What has no
+OctoPerf equivalent comes back in `assessment.unconverted`, its kinds described
+by the same schema; a Playwright spec keeps each such line as a
+`// [UNCONVERTED] <KIND>: <source>` comment. With a `providerId`, it also
+creates one scenario named after the Katalon project. **Read
+`octoperf://skills/katalon-migration` before importing**: which test cases are
+worth a load test, and what to do about each kind of entry.
 
 #### When the upload is too big
 
@@ -273,13 +354,14 @@ scripts at all: use a CSV variable for tabular data.
 
 ### HTTP servers
 
-| Tool                          | Purpose                                                |
-|-------------------------------|--------------------------------------------------------|
-| `list_http_servers_by_project`| baseUrl + timeouts + IP-spoofing flag                  |
-| `list_http_server_usages`     | Which VUs reference a given server                     |
-| `update_http_server`          | Edit baseUrl / timeouts / IP spoofing                  |
-| `delete_http_server`          | **Destructive**                                        |
-| `delete_unused_http_servers`  | **Destructive** — bulk cleanup                         |
+| Tool                          | Purpose                                                 |
+|-------------------------------|---------------------------------------------------------|
+| `list_http_servers_by_project`| baseUrl + timeouts + IP-spoofing flag                   |
+| `list_http_server_usages`     | Which VUs reference a given server                      |
+| `get_http_server`             | One server: baseUrl + timeouts + IP-spoofing flag       |
+| `update_http_server`          | **Destructive** — protocol / hostname / port / timeouts |
+| `delete_http_server`          | **Destructive**                                         |
+| `delete_unused_http_servers`  | **Destructive** — bulk cleanup                          |
 
 ### Project files (CSV, fixtures…)
 
@@ -296,15 +378,15 @@ scripts at all: use a CSV variable for tabular data.
 | Tool                                   | Purpose                                                                |
 |----------------------------------------|------------------------------------------------------------------------|
 | `list_correlation_frameworks`          | Built-in presets (SAML, OAuth, .NET, Java, Token, AzureAD, …)          |
-| `add_correlation_framework_to_project` | Apply a preset to a VU                                                 |
+| `add_correlation_framework_to_project` | Add a preset's missing rules to the project (`rules` created, `alreadyPresent` skipped); no VU changes until applied |
 | `list_correlation_rules`               | Project-defined regex rules                                            |
 | `create_correlation_rule`              | New regex rule                                                         |
 | `delete_correlation_rule`              | **Destructive**                                                        |
-| `apply_correlations_to_virtual_user`   | Async re-walk the VU and rewrite extractors/usages, every rule or only `correlationRuleIds` — returns a task id |
+| `apply_correlations_to_virtual_user`   | Async re-walk the VU and rewrite extractors/usages, every rule or only `correlationRuleIds` — returns a task id, which may end `PARTIAL` (a rule did not run) |
 
 ### Design SLA profiles
 
-Pass/fail bands on a Virtual User's own metrics (response time, errors, Apdex, …), and on its custom metrics (K6 Trends, Playwright Core Web Vitals) by name. A profile is inert until it is attached to a VU; on every run the attached profiles become an SLA monitor connection whose breaches surface through `get_report_threshold_alarms`. Attached, they are one of the three lines the scenario page shows under **Pass Criteria**. **Unrelated to `create_sla_monitor`**, which is a project-scoped monitor with a fixed counter set. **Read `octoperf://skills/sla` before creating or editing one.** Create-then-patch: `create_sla_profile` pre-fills the same sourced defaults as the web UI, then retune with `patch_sla_profile`.
+Pass/fail bands on a Virtual User's own metrics (response time, errors, Apdex, …), and on its custom metrics (K6 Trends, Playwright Core Web Vitals, Server-Timing entries) by name. A profile is inert until it is attached to a VU; on every run the attached profiles become an SLA monitor connection whose breaches surface through `get_report_threshold_alarms`. Attached, they are one of the three lines the scenario page shows under **Pass Criteria**. **Unrelated to `create_sla_monitor`**, which is a project-scoped monitor with a fixed counter set. **Read `octoperf://skills/sla` before creating or editing one.** Create-then-patch: `create_sla_profile` pre-fills the same sourced defaults as the web UI, then retune with `patch_sla_profile`.
 
 | Tool                                    | Purpose                                                                                          |
 |-----------------------------------------|--------------------------------------------------------------------------------------------------|
@@ -317,6 +399,18 @@ Pass/fail bands on a Virtual User's own metrics (response time, errors, Apdex, �
 | `attach_sla_profile_to_virtual_user`    | Bind the profile to a VU (idempotent) — nothing fires before this                                  |
 | `detach_sla_profile_from_virtual_user`  | **Destructive** — unbind; the profile stays available to other VUs                                 |
 
+### Design — snippets
+
+Reusable code the editors offer: a JSR223 script (`GROOVY`, `JAVA`, `JAVASCRIPT`), an If or While condition (`GROOVY_CONDITION`, `JAVASCRIPT_CONDITION`), a K6 script (`K6`) or a Playwright script (`PLAYWRIGHT`). **Built-in** snippets ship with OctoPerf and are read-only. **Workspace** snippets are shared by every project of the workspace, and a script takes one by copy: a later edit does not reach a script that already took it. The code is in Ace snippet format: a tab stop `${1:default}` marks a value to fill in: replace it with its value before writing the code into a virtual user, and `\$` is a literal `$`, and `\\` a literal `\`: halve doubled backslashes when writing the code into a virtual user, double them in code you create.
+
+| Tool                                    | Purpose |
+|-----------------------------------------|---------|
+| `list_snippets`                         | Snippets a project can use in its editors: id, source (`BUILT_IN` or `WORKSPACE`), name, language, `tabTrigger`, no code. Built-in first, then the workspace's; `language` keeps one editor's. |
+| `get_snippet`                           | One snippet in full, with its code in Ace format. The list gives no code: read it here before showing or inserting one. |
+| `create_snippet`                        | New workspace snippet, shared by every project of the workspace: name, editor, optional `tabTrigger` and description, code of 65 536 characters at most. A script takes it by copy. |
+| `update_snippet`                        | **Destructive** — partial change of a workspace snippet: a `null` field keeps its value, an empty `tabTrigger` or `description` removes it. A built-in snippet answers not found; a script that took a copy keeps its code. |
+| `delete_snippet`                        | **Destructive** — deletes a workspace snippet for every project of its workspace, for good. A script that took a copy keeps its code. A built-in snippet answers forbidden. |
+
 ### Runtime — scenarios
 
 A scenario says what runs and under which load. What says the run **passed** is not on
@@ -327,18 +421,18 @@ covers the step and how to read the criteria a test already has.
 
 | Tool                             | Purpose                                                                                                                                         |
 |----------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------|
-| `create_scenario_ramp_up`        | Scenario with ramp-up + hold load (VUs + provider + one-or-more regions round-robin)                                                            |
-| `create_scenario_ramp_up_down`   | Scenario with ramp-up + plateau + ramp-down (for soak tests with controlled wind-down)                                                          |
-| `create_scenario_stairs`         | Scenario with ascending stairs (N discrete steps to target users — for capacity-finding tests)                                                  |
-| `create_scenario_from_k6_options` | Scenario reproducing the load a K6 script declares, one profile per K6 scenario, from `k6 inspect --execution-requirements` run locally; lists what did not convert (`octoperf://skills/k6-scripting`) |
+| `create_scenario_ramp_up`        | Scenario with ramp-up + hold load (VUs + provider + one-or-more regions round-robin); the scenario is saved and `blockingErrors` (the sanity check's ERRORs) comes back in the result. Like the next two, takes an optional live load margin (the scenario's `liveLoad`), set by `extraVusPercent` and `extraDurationSec` (the latter at most 25 % of the planned duration where the installation sets a live load range: OctoPerf's SaaS), that `set_live_load_target`, `scale_live_load` and `extend_live_load` may use while the test runs |
+| `create_scenario_ramp_up_down`   | Scenario with ramp-up + plateau + ramp-down (for soak tests with controlled wind-down); the scenario is saved and `blockingErrors` (the sanity check's ERRORs) comes back in the result                                                        |
+| `create_scenario_stairs`         | Scenario with ascending stairs (N discrete steps to target users — for capacity-finding tests); the scenario is saved and `blockingErrors` (the sanity check's ERRORs) comes back in the result |
+| `create_scenario_from_k6_options` | Scenario reproducing the load a K6 script declares, one profile per K6 scenario, from `k6 inspect --execution-requirements` run locally; lists what did not convert (`octoperf://skills/k6-scripting`); the scenario is saved and `blockingErrors` (the sanity check's ERRORs) comes back in the result |
 | `get_scenario`                   | Full Scenario (metadata + userProfiles with load shapes + engine settings)                                                                      |
 | `update_scenario`                | Edit metadata (name/description/tags); userProfiles untouched                                                                                   |
 | `patch_scenario`                 | Edit the full scenario via RFC 6902 JSON Patch                                                                                                  |
-| `update_user_profile` | **Destructive** — re-point one user profile: its Virtual User, provider or location. Swapping to a VU of another type swaps the engine block and resets that profile's engine settings |
+| `update_user_profile` | **Destructive** — re-point one user profile: its Virtual User, provider or location. Swapping to a VU of another type swaps the engine block and resets that profile's engine settings; the profile is saved and `blockingErrors` (the sanity check's ERRORs on it) comes back in the result |
 | `delete_scenario`                | **Destructive** — drops the scenario configuration                                                                                              |
 | `schedule_scenario_once`         | **Destructive (credits on fire)** — schedule a one-shot scenario run at a given ISO-8601 datetime                                               |
 | `schedule_scenario_cron`         | **Destructive (credits on each fire)** — schedule recurring runs from a Unix 5-field cron expression evaluated in UTC (NOT Quartz / no seconds) |
-| `list_scheduled_jobs_by_project` | List all scheduled jobs of a project — id, scenarioId, name, trigger description, enabled flag, nextRun                                         |
+| `list_scheduled_jobs_by_project` | List all scheduled jobs of a project — id, scenarioIds (in run order), name, trigger description, enabled flag, nextRun                         |
 | `enable_scheduled_job`           | Re-arm a paused job (**re-arms a destructive action**)                                                                                          |
 | `disable_scheduled_job`          | Pause a job without deleting — re-enable later via `enable_scheduled_job`                                                                       |
 | `delete_scheduled_job`           | **Destructive** — drop the schedule entry (past runs stay in history). Prefer `disable_scheduled_job` for a reversible pause                    |
@@ -363,15 +457,22 @@ Prefer Playwright-based virtual users over WebDriver-based virtual users.
 | `sanity_check_scenario`       | **PRE-FLIGHT** — sanity check of the scenario: every issue, from ERROR to INFO, with the user profile to fix (`update_user_profile` takes its id). No credit cost. An ERROR makes `run_scenario` and every scheduled fire refuse the scenario.                                                                                                          |
 | `get_scenario_matching_plans` | **PRE-FLIGHT** — list the account's subscriptions / plans that can host the scenario, with per-plan caps (concurrency, real-browser, duration) and the actual VU count each plan would allocate. Call before `run_scenario` to avoid burning credits on an under-sized plan.                                                                          |
 | `list_active_subscriptions`   | Account-level inspection: every usable subscription on the account (status `active` / `trialing` / `cancel_at_period_end`) with full plan caps (maxConcurrentUsers, maxRealBrowserUsers, maxProfilesPerScenario, maxTestDurationSec, remainingTests). Use when `get_scenario_matching_plans` returned empty to explain which cap blocks the scenario. |
-| `run_scenario`                | **Destructive (credits)** — starts a real load test. Returns the bench result id.                                                                                                                                                                                                                                                                     |
-| `get_bench_status`            | Progress, a percentage between 0 and 100, for a running test                                                                                                                                                                                                                                                                                          |
+| `run_scenario`                | **Destructive (credits)** — starts a real load test. Returns the bench result id. A scenario with no live load margin cannot be raised above its planned peak nor extended once running: check with the user first.                                                                                                                                   |
+| `get_bench_status`            | Progress, a percentage between 0 and 100, for a running test, live extensions included                                                                                                                                                                                                                                                                |
 
 ### Runtime — bench results
 
 | Tool                                  | Purpose                                                                                                                                                                                               |
 |---------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `get_bench_result`                    | Full bench result entity (canonical state lookup — CREATED/PENDING/…/RUNNING/FINISHED/ABORTED/ERROR); `scenarioId` is the copy frozen in `resultProjectId` at launch, the scenario run is the one of the same name in `designProjectId` |
+| `list_bench_results_by_project`       | One row per run of a project, filtered by a start window (`fromMs`, `toMs`): state, start, end, duration, the planned and the measured peak of virtual users, the ids of the reports citing the run                                     |
 | `stop_bench_result`                   | **Destructive** — aborts a running bench (terminal state = ABORTED)                                                                                                                                   |
+| `get_live_load_state`                 | Live state of a RUNNING STANDARD test: per user profile run by duration, its users now (`expectedVus`, and `measuredVus` as its load generators last reported, null when none did lately, capped at the target for K6), its target (`targetVus`, reached at `transitionEndMs`), its range (`minVus`, its floor, and `maxVus`, its cap from the live load margin), `maxEndMs`, its end (`endMs`, live extensions included) and whether it `ended`; its times (`elapsedMs`, `endMs`, `maxEndMs`, `transitionEndMs`) count from its own first request of the main phase (0 while its setUp runs, its load generators boot or before that request); read it before a live change |
+| `set_live_load_target`                | **Destructive** — change the users of one user profile of a RUNNING STANDARD test, ramping over `transitionSec`; brought into the profile's live load range: capped at its peak plus the live load margin (`extraVusPercent`), or at its peak alone, and raised to its floor (`minVus`) when below; not iterations nor a profile already ended |
+| `hold_live_load`                      | **Destructive** — hold one user profile of a RUNNING STANDARD test at the users it runs now, at once: a ramp in progress stops there until a new target; not iterations nor a profile already ended, nor one below its floor (`minVus`) |
+| `extend_live_load`                    | **Destructive** — make a RUNNING STANDARD test last `durationSec` longer, for each user profile run by duration, capped at the extra time of the live load margin (`extraDurationMs`, at most 25 % of the planned duration where the installation sets a live load range: OctoPerf's SaaS); skips a profile already ended; refused when none can be extended |
+| `scale_live_load`                     | **Destructive** — scale all user profiles (every user profile run by duration) of a RUNNING STANDARD test: multiply their users by `percent` / 100, each from the users it is heading to, brought into its live load range (capped at its live load margin, raised to its floor), ramping over `transitionSec`; a `PartiallyAppliedException` is retried with the same values |
+| `list_live_load_commands`             | History of the live load commands of a bench result, oldest first: each target (`kind` TARGET, HOLD or SCALE; `askedVus` above `vus` when the margin capped it, below when the floor raised it) and extension (`askedDurationMs` above `durationMs` when capped), with `endMs` (ms since that profile's first request of the main phase, its clock may read up to 5 s ahead), who sent it (`userId`, `username`) and when (`created`, epoch ms) |
 | `list_bench_docker_logs`              | Docker container logs of the bench launch (same panel the web UI streams) — diagnose ERROR / stuck PREPARING / INITIALIZING runs                                                                      |
 | `list_bench_result_files`             | JMeter logs + JTL / HAR / screenshots / attachments stored against a benchResultId (also covers validation runs)                                                                                      |
 | `read_bench_result_file_lines`        | Read a contiguous range of lines from one of those files (gzip-transparent; binary files return garbage)                                                                                              |
@@ -387,7 +488,7 @@ CREATED → PENDING → SCALING → PREPARING → INITIALIZING ─┬─→ ERRO
 
 - Log files (`list_bench_result_files`) and the default report's metrics are populated only once the state is terminal (FINISHED / ABORTED / ERROR). Polling earlier returns an empty set.
 - Validation logs are erased **after 7 days** or when the user leaves the design screen — don't promise to read old validation logs.
-- `get_bench_status` returns progress as a percentage between 0 and 100 while RUNNING; `get_bench_result` returns the canonical state at any time.
+- `get_bench_status` returns progress as a percentage between 0 and 100 while RUNNING, live extensions included; `get_bench_result` returns the canonical state at any time.
 - Docker launch logs (`list_bench_docker_logs`) are the right read when the run is **stuck in PREPARING / INITIALIZING** or ended in **state=ERROR** before JMeter ever started — they show provider quota errors, image pull failures, missing project files, agent boot crashes. Available from the moment the bench is scheduled; no terminal-state wait.
 
 ### Runtime — monitoring
@@ -405,7 +506,7 @@ Monitors watch an external target (OS / DB / web-server / JMX / Prometheus / New
 | `create_generic_jmx_monitor` / `create_tomcat_monitor` / `create_jmeter_monitor` / `create_iis_monitor` / `create_windows_monitor` / `create_sqlserver_monitor` | JMX endpoint (service url, or host + JMX-RMI port). IIS / Windows / **SQL Server** read Windows perf counters through the OctoPerf Windows/JMX bridge on the target (typically port 1099) — SQL Server is *not* JDBC |
 | `create_newrelic_monitor` | New Relic APM (REST API url + api key) |
 | `create_sla_monitor` | Self-contained monitor of the test's own per-request SLA metrics (independent of Design SLA profiles) |
-| `check_monitor_connection` | Synchronous (waits for the agent, up to ~60s) — asks the agent to open the connection; returns `{reachable, message}` (reachable=true ⇒ reached + creds OK, else the error) |
+| `check_monitor_connection` | Synchronous (waits for the agent, up to ~60s) — asks the agent to open the connection; returns `{reachable, message}` (reachable=true ⇒ reached + creds OK, else message, the agent's short sentence on why it failed) |
 | `list_monitor_applications` | Applications the monitor can collect for (Tomcat webapps, Linux/Windows/IIS disks / NICs / processes, SQL Server databases / locks / caches); empty for JDBC DB / HTTP / Prometheus / generic JMX / SLA |
 | `preview_monitor_counters` | Counter tree flattened to slash-joined paths + `selectedByDefault` (type default) + `selected` (this monitor's current selection — read back / incremental edit); narrow with `"*"` patterns, capped at 200 paths then `groups` summarizes the families (pass application names to include their counters) |
 | `update_monitor_counters` | **Destructive** — replace collected counters by path or `"*"` pattern (a folder keeps its whole subtree, a pattern keeps a whole family); a counter that stays selected keeps its thresholds, folder, renamed name and edited description; fails rather than emptying the monitor when nothing matches; omit paths to reset to defaults |
@@ -415,17 +516,33 @@ Monitors watch an external target (OS / DB / web-server / JMX / Prometheus / New
 | `update_monitor` | **Destructive** — rename / enable-disable / retag / re-point to another agent (does not touch counters) |
 | `delete_monitor` | **Destructive** — remove the monitor (past runs' recorded values unaffected) |
 
+### Runtime — APM integrations
+
+An APM integration makes the load generators of a project send APM headers with the requests of
+its runs. It belongs to the project and applies to every scenario of it; a project holds at most
+one integration of each kind. **Read `octoperf://skills/monitoring`** for which engines
+send the headers and what the Check Runtime warning on them means.
+
+| Tool | Purpose |
+|------|---------|
+| `list_apm_integrations` | The project's APM integrations, each with its kind (`@type`) and, for W3C, its `tracesPerSecond` and `domains` |
+| `create_apm_integration` | Add one: `W3C_TRACE_CONTEXT` (traceparent and baggage, sent by JMeter, K6 and Playwright, sampled at an average rate) or a vendor kind (`DYNATRACE`, `APP_DYNAMICS`, `INSTANA`, JMeter only) |
+| `update_apm_integration` | **Destructive** — replace the `tracesPerSecond` and `domains` of a W3C integration; a vendor integration is refused, delete it and create the one wanted |
+| `delete_apm_integration` | **Destructive** — remove an integration; the runs launched after stop sending its headers |
+
 ### Analysis — bench reports
 
 | Tool                                   | Purpose                                                                                                                                                                                                                                                                         |
 |----------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `list_bench_reports_by_project`        | Every report of a project (metadata + url) — start here to find reportIds                                                                                                                                                                                                       |
 | `get_bench_report`                     | Full report — polymorphic `items` (charts / tables / top / summary / …) + per-benchResult configs                                                                                                                                                                               |
+| `get_bench_report_markdown`            | The whole report as one Markdown document — a header table with one column per run, then one section per item in report order. **Read a report with it first**, zoom with `get_report_*_values`. `buckets` / `top` (20 / 10 by default, 1..200) cap each chart and table; refused while a run's data is outdated |
+| `get_bench_live_summary`               | Watch a bench result, running or ended: progress, hits/s, error %, p95 over the last windowMinutes and since the start, since the previous poll (since), slowest actions, error groups, alarms. Repeat while running; the stop is the user's (`stop_bench_result`)              |
 | `update_bench_report`                  | Partial metadata edit — name / description / tags (items + configs untouched)                                                                                                                                                                                                   |
-| `patch_bench_report`                   | RFC 6902 JSON Patch over the full BenchReport entity (use `octoperf://schema/bench-report`). Metric-bearing items are validated against their allow-select descriptor as a pre-flight — an invalid metric `type`/`id`/filter is rejected with the violations.                    |
-| `delete_bench_report`                  | **Destructive** — drops the report, leaves benchResults intact                                                                                                                                                                                                                  |
+| `patch_bench_report`                   | **Destructive** — RFC 6902 JSON Patch over the full BenchReport entity (use `octoperf://schema/bench-report`). Metric-bearing items are validated against their allow-select descriptor as a pre-flight — an invalid metric `type`/`id`/filter is rejected with the violations. Answers with what changed — `addedItemIds`, `changedItemIds`, `removedItemIds`, `lastModified` — not the report |
+| `delete_bench_report`                  | **Destructive** — drops the report and the benchResults no other report cites                                                                                                                                                                                                   |
 | `create_trend_report_by_tags`          | TREND report anchored on one benchResult, other points picked by tag intersection on bench results                                                                                                                                                                              |
-| `create_trend_report_by_name`          | TREND report anchored on one benchResult, other points picked by scenario-name match (EQUALS / CONTAINS / STARTS_WITH / ENDS_WITH, case-sensitive or not)                                                                                                                       |
+| `create_trend_report_by_name`          | TREND report anchored on one benchResult, other points picked by the SIMPLE report name of each run (EQUALS / CONTAINS / STARTS_WITH / ENDS_WITH, case-sensitive or not)                                                                                                        |
 | `create_trend_report_by_creation_date` | TREND report anchored on one benchResult, other points picked by created-at window (fromMs / toMs epoch-ms, either bound optional)                                                                                                                                              |
 | `create_comparison_report`             | COMPARISON report over 2 to 4 finished runs of one project — the backend lays out the report items with one metric per run. `benchResultIds` is the column order; optional `names` labels the columns instead of the automatic Run A / B / C / D. Static list: adding a run means another report. |
 | `export_bench_report_pdf`              | Submit an async task that renders the report as a PDF (headless Playwright print). Returns a `taskId` to poll with `get_task_result`; on SUCCESS, the PDF is attached to the report's first benchResult — pull it via `list_bench_result_files` + `download_bench_result_file`. The layout is the report's own saved export config, not a parameter; optional `locale` / `timezone` decide how the page formats its numbers and timestamps (en-US / UTC otherwise). |
@@ -437,7 +554,7 @@ Monitors watch an external target (OS / DB / web-server / JMX / Prometheus / New
 
 ### Analysis — report templates
 
-A template is a saved report layout, reusable on any later run. It belongs to the **workspace**, so every project of that workspace shares the same list. A run can also be built from one up front — `run_scenario` and `schedule_scenario_once` / `_cron` take an optional `templateId`. See `octoperf://skills/bench-reports`.
+A template is a saved report layout, reusable on any later run. It belongs to the **workspace**, so every project of that workspace shares the same list. A run can also be built from one up front — `run_scenario` and `schedule_scenario_once` / `_cron` take an optional `templateId`. See `octoperf://skills/bench-reports/references/report-templates`.
 
 | Tool | Purpose |
 |------|---------|
@@ -453,22 +570,30 @@ A template is a saved report layout, reusable on any later run. It belongs to th
 
 After `get_bench_report`, dispatch by the item's `@type` to read its aggregated values:
 
+Each reader below that takes an item — and `get_report_item_allow_select` / `validate_report_item`
+— takes either `itemId`, an item stored in the report, or `item`, an item's JSON stored nowhere.
+Send `item` to read what no stored item carries (one series per transaction, a metric the report
+does not chart) without writing the report: it passes the allow-select check `patch_bench_report`
+runs, and the report's `lastModified` does not change. Never add an item, read it and remove it.
+
 | Tool                                 | For item `@type`                                                                              | Returns                                                                              |
 |--------------------------------------|-----------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------|
-| `get_report_table_values`            | `StatisticTableReportItem`                                                                    | `List<TableEntry>`                                                                   |
-| `get_report_tree_values`             | `StatisticTreeReportItem` (per-VU breakdown for hybrid scenarios)                             | `List<TreeEntry>`                                                                    |
-| `get_report_top_values`              | `TopReportItem` (with optional from/to window)                                                | `TopResult`                                                                          |
-| `get_report_pie_values`              | `PieChartReportItem`                                                                          | `List<Map<String, Long>>`                                                            |
-| `get_report_line_chart_values`       | `LineChartReportItem` / `PercentilesChartReportItem` (with from/to)                           | `LineChartValues` (X = time, or the `xAxis` metric of the item)                      |
-| `get_report_stacked_chart_values`    | `StackedChartReportItem`                                                                      | `List<MapGraphPoint>`                                                                |
-| `get_report_area_range_values`       | `AreaRangeChartReportItem`                                                                    | `AreaRangeResult` (curve + ref + rmse)                                               |
-| `get_report_summary_values`          | `SummaryReportItem` / `BarChartReportItem` (with optional from/to)                            | `values`: `{metric, value, unit}` per item metric, in its order                      |
-| `get_report_insights`                | `InsightsReportItem` (with optional from/to window)                                           | `Set<Insight>` (id + level + value + drill-in report items)                               |
+| `get_report_table_values`            | `StatisticTableReportItem` (with optional `top`, highest first)                                | `TableValues`: `columns` (key, id, type, unit, filters) and `rows` in journey order, each `actionPath` → `values` (and `deltas` on a DELTA table) keyed by column `key` |
+| `get_report_tree_values`             | `StatisticTreeReportItem` (`top` ranks highest first; per-VU breakdown for hybrid scenarios)   | `TreeValues`: `columns` and `rows` in journey order, each `virtualUserName` + `phase` + `actionPath`, its `parentPath`, → `values` keyed by column `key` |
+| `get_report_top_values`              | `TopReportItem` (with optional from/to window, `buckets` and `top`)                           | `TopResult`                                                                          |
+| `get_report_pie_values`              | `PieChartReportItem` (with optional `top`)                                                    | `PieValues`: `series`, one per item metric, naming its `metric` column               |
+| `get_report_line_chart_values`       | `LineChartReportItem` / `PercentilesChartReportItem` (with from/to, optional `buckets`)       | `LineChartValues` (one series per item metric, naming its `metric` column; X = time, or the `xAxis` metric of the item) |
+| `get_report_stacked_chart_values`    | `StackedChartReportItem` (with optional `buckets` and `top`)                                  | `StackedChartValues`: `metric` naming the item's one metric column, beside `points`  |
+| `get_report_area_range_values`       | `AreaRangeChartReportItem` (with optional `buckets`)                                          | `AreaRangeResult` (curve + ref + rmse)                                               |
+| `get_report_summary_values`          | `SummaryReportItem` / `BarChartReportItem` (with optional from/to)                            | `SummaryValues`: `columns` (key, id, type, unit, filters) and `values` keyed by column `key` |
+| `get_report_insights`                | `InsightsReportItem` (with optional from/to window)                                           | `ReportInsights` (id + level + value + `unit` + drill-in report items); `unit` is `PERCENT`, `COUNT` of alarms for `THRESHOLD_ALARM` |
 | `get_report_errors`                  | `ErrorsReportItem` (with optional from/to window)                                             | `List<BenchError>` (per-sample failures)                                             |
 | `fetch_bench_error_http`             | One `BenchError` (`benchResultId` + `actionId` + `timestamp`)                                 | `(HttpRequestEntity, HttpResponseEntity)` of the failing sample                      |
+| `count_bench_errors`                 | Hit metrics of one action: its `actionPath` (optional `virtualUserName`, `sampleSubType`, from/to) | `BenchErrorCount`: `errors`, the real count, never capped; `percent`, its share of the action's samples (0-100) |
 | `get_report_threshold_alarms`        | `ThresholdAlarmReportItem` (with optional from/to window)                                     | `List<ThresholdAlarm>` (per-breach: severity, threshold, observed)                   |
 | `get_report_textual_monitors`        | `TextualMonitorReportItem`                                                                    | `List<TextualCounterValue>` (string-valued monitor samples)                          |
-| `get_report_load_generators_values`  | `LoadGeneratorsChartReportItem` (with from/to, optional `perInjector`)                        | `LoadGeneratorsValues` (injectors + series, max over the LGs or one per LG)          |
+| `get_report_load_generators_values`  | `LoadGeneratorsChartReportItem` (with from/to, optional `perInjector` and `buckets`)          | `LoadGeneratorsValues` (injectors + series, max over the LGs or one per LG)          |
+| `get_report_monitors_table_values`   | `MonitorsTableReportItem` (with optional `top`)                                               | One row per monitor connection: `connectionId`, `description`, `agentId`, name, type, counter paths, alarm count, worst severity |
 | `list_bench_load_generators`         | `LoadGeneratorsTreeReportItem` — the LG containers of the run                                  | `List<BenchLoadGenerator>` (one per LG container: region, host, VU count, start/end) |
 
 ### Analysis — report item editing
@@ -480,7 +605,7 @@ To change a report item's metrics/filters, resolve what's selectable, discover v
 | `get_report_item_allow_select`   | Resolve an item's allowed `sampleTypes`, `metricIdsBySampleType`, and per-tag-key `tagKeyConstraints` (offered/required, allowedValues, single, dependsOn) |
 | `get_report_tag_keys`            | Tag keys (filter dimensions) indexed for a report's bench results + sample type                                                                       |
 | `get_report_tag_values`          | Distinct values per tag key, optionally scoped by already-selected filters (e.g. `injectorId` values for a chosen `region`)                           |
-| `validate_report_item`           | Validate an item's metrics against its allow-select descriptor → `ReportItemValidation` (`valid` + `violations`). `patch_bench_report` runs this too. |
+| `validate_report_item`           | Validate an item's metrics against its allow-select descriptor → `ReportItemValidation` (`valid` + `violations`). `patch_bench_report` runs this too; send `item` to check an item before writing it. |
 
 **Metric name semantics** — when reading report item metrics from any
 `get_report_*_values` tool:
@@ -494,6 +619,12 @@ To change a report item's metrics/filters, resolve what's selectable, discover v
 | Tool              | Purpose                                            |
 |-------------------|----------------------------------------------------|
 | `get_task_result` | Poll any async OctoPerf task (e.g. correlation)    |
+
+### Resources
+
+| Tool            | Purpose                                                                                                   |
+|-----------------|-----------------------------------------------------------------------------------------------------------|
+| `read_resource` | Read one of this server's resources by its URI (the guide, a playbook, a JSON Schema) when the client cannot read MCP resources itself; start with `octoperf://templates/agents-md` |
 
 ### Notifications
 
@@ -513,16 +644,20 @@ status / transition ids, then `create_jira_notification`. Read
 | `list_notifications_by_workspace`       | Notifications of a workspace (channel, events, filters summary, non-secret target)          |
 | `get_notification`                      | One notification with its non-secret `details`                                              |
 | `list_notifications_matching_scenario`  | Which notifications a given scenario's runs would fire                                       |
-| `create_email_notification`             | Email channel (optional PDF report attachment)                                              |
+| `create_email_notification`             | Email channel (optional PDF and/or Markdown report attachment, with its locale and timezone)          |
 | `create_slack_notification` / `_teams_` / `_google_chat_` / `_webex_` / `_http_` | Chat / webhook channels          |
-| `create_jira_notification`              | JIRA channel — comments on / transitions board issues on test events (multi-step, see below) |
+| `create_xray_notification`              | Xray channel — imports each test's result into a Jira project (Cloud or Data Center); optional PDF and/or Markdown report as evidence |
+| `create_testrail_notification`          | TestRail channel — posts each test's verdict as a case result, in a run; optional PDF and/or Markdown report attached to the result |
+| `create_jira_notification`              | JIRA channel — comments on / transitions board issues on test events; optional PDF and/or Markdown report on each comment (multi-step, see below) |
 | `check_jira_notification_connection`    | Validate a JIRA connection (open-world) — do this before the JIRA lookups                    |
 | `list_jira_notification_boards`         | JIRA boards (+ their project) reachable with the connection (open-world)                     |
 | `list_jira_notification_statuses`       | Statuses of a JIRA project — pick the source "To do" status (open-world)                     |
 | `list_jira_notification_transitions`    | Transitions of a JIRA board — pick the pass/fail/error target columns (open-world)           |
 | `update_<channel>_notification`         | **Destructive** — overwrite a notification (resend the write-only secret)                    |
+| `update_xray_notification`              | **Destructive** — overwrite an Xray notification (resend the write-only secret)              |
+| `update_testrail_notification`          | **Destructive** — overwrite a TestRail notification (resend the write-only API key)          |
 | `delete_notification`                   | **Destructive** — permanently delete a notification                                          |
-| `test_notification`                     | Send a real test message to the channel (open-world; may be rate-limited per user)          |
+| `test_notification`                     | Send a real test message through the channel; a refusal fails with 400 and the channel's message (open-world; may be rate-limited per user) |
 
 ## Resources
 
@@ -531,6 +666,8 @@ The server publishes MCP resources alongside its tools. Load them via
 mandatory before writing a `patch_*` payload, skills are the deeper
 playbook a workflow points at, and `templates/agents-md` is this very
 file (so an agent can drop it at the user's project root).
+
+A client that cannot read MCP resources reads each of them with `read_resource`.
 
 ### Templates
 
@@ -557,16 +694,20 @@ that the workflow TL;DRs omit.
 | `octoperf://skills/async-polling`              | `text/markdown` | Reference: how to poll OctoPerf async ops (validate, run, export, correlate) — sleep cadence `expected_duration / 10` clamped `[3s, 60s]`, terminal conditions per status tool, anti-patterns (tight loop, `get_bench_status` as terminal check) |
 | `octoperf://skills/onpremise-agent`            | `text/markdown` | Playbook: run load tests from your own machines — model a provider as a localized VU capacity, size it, create it, install one agent per machine, manage locations/agents; the one-agent-per-machine rule and the rename/remove-location → reinstall flow |
 | `octoperf://skills/workspace`                  | `text/markdown` | Playbook: what a workspace scopes (members, providers/agents, notifications) vs what a project scopes; members by e-mail and the four roles; the two last-admin rules; adding a member is not an invitation; creating is free, deleting goes through the platform admin or support |
-| `octoperf://skills/notifications`              | `text/markdown` | Playbook: manage workspace notifications — pick channel (email/Slack/Teams/Google Chat/Webex/HTTP/JIRA) → events → filters → test; write-only secrets, resend on update; JIRA multi-step lookup flow                                             |
+| `octoperf://skills/notifications`              | `text/markdown` | Playbook: manage workspace notifications — pick channel (email/Slack/Teams/Google Chat/Webex/HTTP/JIRA/Xray/TestRail) → events → filters → test; write-only secrets, resend on update; JIRA multi-step lookup flow                                             |
 | `octoperf://skills/monitoring`                 | `text/markdown` | Playbook: monitor servers during a run — pick an UP agent that reaches the target, create a monitor per type, then configure counters/applications (create-then-configure: `list_monitor_applications` → `preview_monitor_counters` → `update_monitor_counters`, select by path or `"*"` pattern); synchronous connection check; the self-contained SLA monitor |
 | `octoperf://skills/scenario-composition`      | `text/markdown` | Playbook: build or reshape a scenario's userProfiles — the four load shapes and their millisecond fields, one engine per VU type, setUp/tearDown as profile settings, create-then-patch; plus **Pass Criteria** — what says the run passed, why none of it is stored on the scenario, and the derivation that reads the ones a test already has |
+| `octoperf://skills/live-load-investigation`  | `text/markdown` | Playbook: find the breaking point in one running standard test by changing its load step by step (`set_live_load_target`, `scale_live_load`, `hold_live_load`), the live load margin to declare before the run, the saturation signs in the live summary, and the limits of the live tools |
+| `octoperf://skills/apm-trace-investigation`    | `text/markdown` | Playbook: correlate a slow request of a report with its traces in an APM (W3C Trace Context) — the baggage that joins them, the fast and slow trace to compare, the dominant span, the evidence for the developer, the check of the fix          |
 | `octoperf://skills/blazemeter-migration`       | `text/markdown` | Playbook: migrate BlazeMeter tests — **you** call the BlazeMeter API with the user's own keys (OctoPerf servers never do, and never receive one), inventory the account and give a per-`scriptType` verdict before writing anything, bring the JMeter and Taurus tests across with their data files, turn each test's `executions` load profile into a scenario, and report what has no equivalent (Gatling/Locust/Selenium scripts, multi-tests, mock services, thresholds) |
 | `octoperf://skills/loadrunner-migration`       | `text/markdown` | Playbook: migrate a LoadRunner VuGen script and its Controller scenario — read the portability verdict before committing (a script can be `QTWeb` and send nothing at all: its calls are C), import, then work the `unconverted` list kind by kind (hand-written C, conditions reading C locals, recorded cookies, parameterised servers, loop bounds, load generators, the pace between iterations, the parameters and dates a script writes, the credentials on a server, the SLA profiles to attach, the emulated network a group sat on). **Mandatory before importing**: the entries say what happened, the skill says what to do |
 | `octoperf://skills/gatling-migration`          | `text/markdown` | Playbook: convert Gatling simulations (Java, Scala, Kotlin) to K6 Virtual Users — read the portability verdict first, rebuild the injection as a closed load (an open step is users only when the scenario loops), rewrite the DSL construct by construct, then work the `unconverted` list (session code, XPath, embedded resources, non-HTTP protocols, external libraries). **Mandatory before converting** |
 | `octoperf://skills/neoload-migration`          | `text/markdown` | Playbook: migrate a NeoLoad project — read the portability verdict before committing, import, then work the `unconverted` list kind by kind (plugin dialogs, NeoLoad JavaScript, try/catch, waits, pushed and played requests, SOAP envelopes, container draws, monitors, SLA profiles). **Mandatory before importing**: the entries say what happened, the skill says what to do |
+| `octoperf://skills/katalon-migration`          | `text/markdown` | Playbook: migrate a Katalon Studio project — choose with the user the journeys worth a load test, import (Web Service test cases as HTTP VUs, Web UI ones as Playwright VUs, one scenario with a provider), then work `assessment.unconverted` kind by kind (Groovy code and listener tooling, checks, test objects built at run time, encrypted texts, data read from outside the project, the real-browser users a scenario asks for). **Mandatory before importing** |
 | `octoperf://skills/har-recording`              | `text/markdown` | Playbook: build a VU from real browser traffic — drive the recording with Playwright and emit its container timeline (both automatic container strategies collapse on a scripted capture), `content: 'embed'` never `'attach'`, POST the HAR and the timeline as two parts; plus what to tell a user recording by hand in Firefox / Chrome / Fiddler / Charles |
 | `octoperf://skills/jtl-import`                 | `text/markdown` | Playbook: turn JMeter result files into an OctoPerf report — the `.zip`-of-CSV rule and the ten mandatory columns, the two default JMeter settings that pass the check and still ruin the report (date `timestamp_format`, `sample_count=false` so an uncaught 500 imports as a success), one JTL per thread group, and what the report cannot hold |
 | `octoperf://skills/sla`                        | `text/markdown` | Playbook: Design SLA profiles — separating them from `create_sla_monitor`, the threshold-group model (severity, OPEN/CLOSED range bounds, occurrence-count vs millisecond hold), create-then-patch with sourced defaults, JSON Patch recipes, and the attach step without which nothing fires |
+| `octoperf://skills/octopet-demo`               | `text/markdown` | Playbook: run a demo of the full loop on OctoPet, the public demo shop: its sample VU, a one-generator scenario, a run on the path that fails on purpose, the SLA alarms and errors, each failure named by its signature and its fix, then back to the healthy path                           |
 
 ### JSON Schemas (mandatory before any `patch_*`)
 
@@ -667,11 +808,21 @@ MCP skill resource via `resources/read` — the server publishes them at
 | `octoperf://skills/auto-correlation`   | A VU validation fails on session / token / signed-URL replay (workflow 2)                                                                    |
 | `octoperf://skills/validation-triage`  | A VU validation has many failures and you need to triage by root cause (workflow 3)                                                          |
 | `octoperf://skills/scenario-diagnosis` | A scenario run produced bad / failing metrics and the user wants to know why (workflow 5)                                                    |
+| `octoperf://skills/live-load-investigation` | The user wants to know how many users the system takes, where it breaks, or whether a level is stable — before creating the scenario, since the margin is set before the run |
+| `octoperf://skills/apm-trace-investigation` | A request is slow and the user wants to know why, or what to give the developers — needs W3C Trace Context on before the run |
 | `octoperf://skills/sla`                | Creating or editing an SLA profile, or explaining which SLA band a run breached                                                               |
 | `octoperf://skills/async-polling`      | About to wait on a `taskId` or `benchResultId` (load test, validation, PDF, correlation) — defines the sleep cadence and terminal conditions |
 | `octoperf://skills/har-recording`      | About to record browser traffic, or to import a HAR someone recorded                                                                        |
 | `octoperf://skills/jtl-import`         | About to import JMeter JTL result files rather than run a test                                                                              |
 | `octoperf://skills/k6-scripting`       | About to write, import or edit a K6 script — variables (`__ENV`, `./octoperf.js`), the per-container CSV split, the reserved file names     |
+| `octoperf://skills/octopet-demo`       | About to demo the loop on the public OctoPet shop, or to diagnose a failing run there: sample, scenario, run, report, failure signatures    |
+
+A long skill keeps its detail in references: each one is a resource
+`octoperf://skills/<slug>/references/<ref>`, linked from the skill where it is needed. Read a
+reference only when the skill points you to it.
+
+On a run longer than a few minutes, pass `buckets` (e.g. 60) to the `get_report_*_values`
+tools that take it: without it, a series holds every sampling interval.
 
 ### 1. Import → validate → fix → run
 
@@ -680,7 +831,8 @@ MCP skill resource via `resources/read` — the server publishes them at
 3. `validate_virtual_user` → starts a 1-user functional run on the Virtual User's saved provider/location, or on the ones you pass.
 4. Poll `get_virtual_user_validation` until `finished=true` (see `octoperf://skills/async-polling` for cadence — ~5s between calls).
 5. If failures: `get_virtual_user_validation_index` lists the runs of every action by name, the failing ones with `failedTimestamps`; for each, `get_validation_failure_detail` shows the four HTTP entities so you can diagnose. Apply correlation rules or edit variables / servers as needed.
-6. Loop steps 3-5 until clean, then `sanity_check_scenario` on the scenario (fix every ERROR), then `run_scenario` and poll `get_bench_result` until `state ∈ {FINISHED, ABORTED, ERROR}` (use `get_bench_status` for progress display only; see `octoperf://skills/async-polling`); once FINISHED, pull the default report with `get_bench_report` and read its SummaryReportItem via `get_report_summary_values`.
+6. Loop steps 3-5 until clean, then `sanity_check_scenario` on the scenario (fix every ERROR), then `run_scenario` and poll `get_bench_result` until `state ∈ {FINISHED, ABORTED, ERROR}` (use `get_bench_status` for progress display only; see `octoperf://skills/async-polling`); while it runs, `get_bench_live_summary` tells whether it should go on, the stop staying the user's call (`stop_bench_result`); once FINISHED, read the default report with `get_bench_report_markdown`, then zoom on an item with its `get_report_*_values` tool.
+7. While the run is RUNNING, `get_live_load_state` tells what each profile can still reach, `set_live_load_target` (users of one user profile), `hold_live_load` (one user profile kept where it is), `scale_live_load` (the users of every profile, by a percent) and `extend_live_load` (longer run) change its load, bounded by the scenario's live load range (`octoperf://skills/scenario-composition`), after the user confirms; `list_live_load_commands` gives the changes sent so far. To find the breaking point in one test, read `octoperf://skills/live-load-investigation` before creating the scenario.
 
 ### 2. Auto-correlation a HAR-imported VU
 
@@ -691,7 +843,7 @@ captured during recording are stale on the next run. Use this recipe:
 
 1. Validate the VU; confirm failures look like correlation issues (`401`, `403`, signature mismatches, server-side state errors).
 2. `list_correlation_frameworks` → pick the framework matching the target stack (SAML / OAuth / Token / …).
-3. `add_correlation_framework_to_project` → submits an async task; poll with `get_task_result`.
+3. `add_correlation_framework_to_project` → adds the preset's missing rules to the project and returns them, with `alreadyPresent` naming those it skipped; then `apply_correlations_to_virtual_user` on the VU, and poll `get_task_result` with its task id. On `PARTIAL`, the message names each rule that did not run: fix it (`octoperf-auto-correlation`) and apply again.
 4. Re-validate. For values the preset doesn't catch, write a regex rule with `create_correlation_rule`, then `apply_correlations_to_virtual_user` with that rule's id in `correlationRuleIds`.
 
 ### 3. Triage validation failures across a VU
@@ -718,9 +870,10 @@ When validation has many failures, don't read them all serially:
 
 1. `get_bench_status(benchResultId)` → confirm the run is terminal (FINISHED / ABORTED / ERROR) before reading metrics.
 2. Find the report tied to the run via `list_bench_reports_by_project(projectId)` filtered on `benchResultIds`.
-3. `get_bench_report(reportId)` → locate the SummaryReportItem and call `get_report_summary_values` for the global numbers.
-4. Classify the run (high errors / climbing p95 / flat throughput / stopped early) → drill into the matching report item (`get_report_top_values` / `get_report_errors` / `get_report_insights`) or read `jmeter.log` via `list_bench_result_files` + `read_bench_result_file_lines`.
-5. Surface a verdict + 2-3 metric snippets + a single next step.
+3. `get_bench_report_markdown(reportId)` → the whole report in one read: the runs' header, then every item's numbers; an item it does not render yet names its id for `get_report_*_values`.
+4. Classify the run (high errors / climbing p95 / flat throughput / stopped early) → drill into the matching report item (`get_report_top_values` / `get_report_errors` / `get_report_insights`; after `get_report_errors`, `count_bench_errors` gives an action's real error count) or read `jmeter.log` via `list_bench_result_files` + `read_bench_result_file_lines`.
+5. To see where iterations stopped, read the run's journey and its drop-offs: `get_report_tree_values` with an inline tree item of `HITS_TOTAL` and `ERRORS_TOTAL` (`octoperf://skills/bench-reports/references/journey-drop-offs`).
+6. Surface a verdict + 2-3 metric snippets + a single next step.
 
 ## Safety conventions
 

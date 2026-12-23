@@ -19,11 +19,11 @@ You started one of:
 | Starter tool                                       | Returns                               | Status tool to poll                                       |
 |----------------------------------------------------|---------------------------------------|-----------------------------------------------------------|
 | `validate_virtual_user`                            | `benchResultId`                       | `get_virtual_user_validation` (or `get_bench_result`)     |
-| `run_scenario`                                     | `benchReportId` + `benchResultIds[]`  | `get_bench_result` (state) and/or `get_bench_status` (%)  |
+| `run_scenario`                                     | `benchReportId` + `benchResultIds[]`  | `get_bench_result` (state) and/or `get_bench_status` (%); `get_bench_live_summary` (figures) |
 | `export_bench_report_pdf`                          | `taskId`                              | `get_task_result`                                         |
 | `export_bench_reports_pdf`                         | one `taskId` for the whole batch      | `get_task_result` (`PARTIAL` = some reports failed)       |
 | `update_report_data`                               | one `taskId` per run to update        | `get_task_result`                                         |
-| Async correlation task (auto-correlate workflow)   | `taskId`                              | `get_task_result`                                         |
+| Async correlation task (auto-correlate workflow)   | `taskId`                              | `get_task_result` (`PARTIAL` = some rules did not run)    |
 
 If your call returned the final answer (no `taskId` / no
 `benchResultId`), you're not in async territory — skip this skill.
@@ -109,17 +109,25 @@ while True:
   user" updates, but it does not flip to a sentinel value when the
   run reaches ABORTED / ERROR. Always cross-check with
   `get_bench_result.state`.
-- `get_task_result` → `status ∈ {SUCCESS, FAILED}`. `PENDING` is the
+- `get_bench_live_summary` → the hits/s, error % and response times of
+  the last minutes, to tell the user how the run is going. Not a terminal
+  check either: read `get_bench_result.state` for that. How to read it:
+  `octoperf://skills/bench-reports/references/running-test`.
+- `get_task_result` → `status ∈ {SUCCESS, PARTIAL, FAILED}`. `PENDING` is the
   in-flight value. The `message` field carries the backend error on
-  `FAILED` — surface it verbatim and stop.
+  `FAILED` — surface it verbatim and stop. `PARTIAL` means some subtasks
+  failed, and the `message` names them.
 
 ### After the loop
 
 The status tool already tells you the outcome (FINISHED vs ABORTED vs
-ERROR, SUCCESS vs FAILED). Branch from there:
+ERROR, SUCCESS vs PARTIAL vs FAILED). Branch from there:
 
 - **Terminal-success path** (`FINISHED` / `SUCCESS`) → proceed to the
   workflow-specific next step (read report, fetch URL, …).
+- **Partial path** (`PARTIAL`) → not a success. The `message` names what
+  failed: fix it where the workflow says how (a correlation rule:
+  `octoperf-auto-correlation`, step 4), otherwise report it.
 - **Terminal-failure path** (`ABORTED` / `ERROR` / `FAILED`) → do
   not retry blindly. Pull the explanation from the matching skill:
   - `octoperf-validation-triage` (`benchResultId` failed validation)
@@ -129,8 +137,10 @@ ERROR, SUCCESS vs FAILED). Branch from there:
 ## Estimating `expected_duration`
 
 For a **scenario run**, read the scenario before launch:
-`get_scenario(scenarioId)` exposes `userProfiles[].loadStrategy` —
-sum `rampUpSec + holdForSec + rampDownSec` for the longest profile
+`get_scenario(scenarioId)` exposes `userProfiles[].load`, in
+milliseconds. Its duration is `delayMs + rampUpMs + plateauMs`, plus
+`rampDownMs` for the load types that have one; a custom load (`points[]`)
+lasts until the `timeInMs` of its last point. Take the longest profile
 and add ~30s of provisioning/teardown headroom. That sum is your
 `expected_duration`; feed it into the table above.
 

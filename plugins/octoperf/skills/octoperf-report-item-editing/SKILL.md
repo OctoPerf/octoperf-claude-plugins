@@ -52,13 +52,38 @@ results and whether it is a trend report. That is the **allow-select descriptor*
    violation messages) if any metric is invalid, so a green `patch_bench_report` means
    the edit was both structurally and semantically valid.
 
+## Reading an item without storing it
+
+To answer a question no stored item answers — one curve per transaction, a metric the report
+does not chart — never add an item, read it and remove it: that writes the report twice, and
+leaves a stray chart if you stop between the two. Every tool that takes `itemId` also takes
+`item`, the item's JSON, read and stored nowhere:
+
+- `get_report_*_values(reportId, item=…)` — the item passes the same allow-select pre-flight
+  as `patch_bench_report`, then answers as if it were stored;
+- `get_report_item_allow_select(reportId, item=…)` and `validate_report_item(reportId, item=…)`
+  — resolve and check an item while you build it, before it is written.
+
+Give exactly one of `itemId` and `item`. The JSON is an entry of the report's `items` as
+`get_bench_report` returns it, `@type` included; copy an existing item and change its metrics.
+Its metrics cite the `benchResultId` of the run they read. The report's `lastModified` does not
+change.
+
+A run's journey reads this way: an inline `StatisticTreeReportItem` with `HITS_TOTAL` and
+`ERRORS_TOTAL` (`octoperf://skills/bench-reports/references/journey-drop-offs`).
+
 ## Adding an item rather than editing one
 
 The same `patch_bench_report` adds an item: `{"op":"add","path":"/items/-","value":{…}}`
 with the subtype's `@type` and the fields `octoperf://schema/bench-report` requires. The
 server round-trips it through Jackson and runs the same allow-select pre-flight, so a
-green call means the new item is readable — `get_report_*_values` on the id it comes back
-with returns its points straight away.
+green call means the new item is readable — `get_report_*_values` on its id returns its
+points straight away. The call answers with what the patch changed, not the report: the new
+item's id is in `addedItemIds` (`changedItemIds` and `removedItemIds` for the others), with the
+report's new `lastModified`; `get_bench_report` reads the whole report again. To add a copy of
+an existing item, drop its `id`: the server assigns one. A copy that keeps its `id` is refused
+by the server, with a message naming that id. A patch that only reorders items answers three
+empty lists.
 
 A monitoring curve is the common case, and the two filters are what make it one:
 
@@ -82,9 +107,9 @@ Playwright page: `LCP`, `FCP`, `TTFB`, `INP` in milliseconds, `CLS` as a score) 
 `StatisticTableReportItem`. Every `CUSTOM` metric of a line chart needs a `metricName`
 filter; `get_report_tag_values(reportId, "CUSTOM", ["metricName"])` lists the names. A Core
 Web Vital also carries the `actionPath` of the Playwright action that started the page, so an
-optional `actionPath` filter (with its `virtualUserName`) charts one page; K6 metrics carry
-none, and such a filter leaves them out. A statistic table needs no `metricName`: it shows one
-row per metric name, all actions together.
+optional `actionPath` filter (with its `virtualUserName`) charts one page; K6 script metrics
+carry none, and such a filter leaves them out. A statistic table needs no `metricName`: it
+shows one row per metric name, all actions together.
 
 ```json
 {"@type": "LineChartReportItem", "name": "checkout duration",
@@ -120,6 +145,21 @@ in milliseconds, `DATA` in bytes) tags say how to read the value. Copy the `metr
 does: a `TIME` curve is then drawn in milliseconds on the axis it shares with the response times,
 a `DATA` one in bytes, and only `DEFAULT` curves of different names still need the dedicated axis
 above.
+
+A `Server-Timing` entry is a third source of `CUSTOM` samples, switched on by the user profile's
+`responseMetrics: SERVER_TIMING` (`NONE` by default). Every load generator of the profile turns each
+entry of the tested server's `Server-Timing` response header that carries a `dur` into a `TREND` in
+`TIME`, named after the entry: `db;dur=53` gives the `metricName` `db`, with the value 53
+milliseconds. Chart it like any other `CUSTOM` metric. It carries the `actionPath` of the request
+whose response sent the header (JMeter: the sampler; K6: the request; Playwright:
+`<spec> > Network > <host>`, or `<spec> > Network > <aggregated URL>` when a URL aggregator of the
+Virtual User matches), so an `actionPath` filter applies to it, unlike a K6 script metric. A name is
+1 to 64 ASCII letters, digits, `_`, `.` or `-`; an entry outside that, or whose `dur` is not a plain
+decimal number, is dropped alone, the other entries of the header being kept. A load generator
+publishes at most 100 metric names by default, K6 script metrics included: past that, a new name is
+dropped, with one warning in the load generator's log. A CDN in front of the tested server may add
+entries of its own, such as `cdn-cache` or `edge`, which then appear as metrics too: filter by
+`metricName` to keep the application's.
 
 ## Plotting a line chart against a metric instead of time
 

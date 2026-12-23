@@ -149,8 +149,9 @@ connection raised how many and how badly.
 
 `update_user_profile` changes what a profile plays and where — the scenario's **VU**
 and **Location** steps — and nothing else. A provider or a location the workspace
-cannot use is refused, and the refusal names the ones it can. The workspace runs on its
-own providers, `list_docker_providers_by_workspace`, and on the public ones,
+cannot use does not stop the write: the profile is saved, and `blockingErrors` in the result
+names the ERROR that blocks its launch (a location its provider does not offer comes with
+the locations it does). The workspace runs on its own providers, `list_docker_providers_by_workspace`, and on the public ones,
 `list_public_docker_providers`.
 
 Everything else is `patch_scenario` against the profile's path, with
@@ -158,28 +159,59 @@ Everything else is `patch_scenario` against the profile's path, with
 
 ## Check the scenario before it runs
 
-Once composed, call `sanity_check_scenario`. It runs nothing and costs no credit, and it
-catches what would otherwise fail at the launch, each issue under its `rule`:
+Once composed, call `sanity_check_scenario`. It runs nothing and costs no credit, and
+catches what would fail at the launch, each issue under its `rule`:
 - Virtual Users: missing or outside the project, set-up and tear-down included
   (`VIRTUAL_USER_MISSING`, `VIRTUAL_USER_OUT_OF_PROJECT`), a Fragments Virtual User, an
-  engine that does not match its Virtual User, a K6 script with no entrypoint.
+  engine not matching its Virtual User, a K6 script with no entrypoint.
 - Providers and locations: a provider missing, unreachable or disabled, a region the
   provider does not offer, too few dedicated IPs (`DEDICATED_IPS_SHORT`, a WARNING), a
-  private server a cloud location cannot reach, IP spoofing outside an on-premise location.
-- On-premise capacity, the load generators placed on the agents `UP` the way a launch does:
+  provider the caller can rename that shares its name with another the workspace sees
+  (`PROVIDER_NAME_DUPLICATED`, a WARNING), a private server a cloud location cannot reach, IP
+  spoofing outside an on-premise location.
+- On-premise capacity, the load generators placed on the agents `UP` as a launch does:
   no agent in the location (`AGENT_MISSING`), not enough memory even on idle agents
-  (`CAPACITY_EXCEEDED`), agents busy with other tests right now (`CAPACITY_BUSY`, a WARNING),
-  agents sharing one machine, whose memory is then counted several times
+  (`CAPACITY_EXCEEDED`), agents busy with other tests now (`CAPACITY_BUSY`, a WARNING),
+  agents sharing one machine, whose memory is counted several times
   (`AGENTS_SHARING_A_MACHINE`, a WARNING), a memory per agent declared so low that the load
   starts more load generators than the agents need, or under half the memory of the smallest
   agent (`MEMORY_UNDER_DECLARED`, an INFO).
 - Load: no Virtual User at its peak, a load or a set-up / tear-down that never ends,
   iterations past the watchdog, a memory per Virtual User out of range.
+- Live load margin: per user profile, the extra users, load generators and memory it reserves
+  for the whole run, used or not; once for the scenario, how long the test may be extended
+  (`LIVE_LOAD_MARGIN_COST`, INFOs). A margin past the installation's live load range, when it
+  sets one (25 % on OctoPerf's SaaS), on a user profile run live, is refused at launch
+  (`LIVE_LOAD_MARGIN_OUT_OF_RANGE`, an ERROR).
 - Subscriptions: none of the user's subscriptions can run the scenario
-  (`SUBSCRIPTION_MISSING`), each one with the limit that stops it.
+  (`SUBSCRIPTION_MISSING`), each with the limit that stops it.
+- Project scripts: a `before-test.sh` or `after-test.sh` statement altering the load
+  generator's runner (`USER_SCRIPT_ALTERS_RUNNER`, a WARNING) — `exit`, `set -e`, `trap`, a runner
+  function or variable redefined.
+- APM: an engine skipping the project's APM headers (`APM_NOT_PROPAGATED`, a WARNING).
+- Variable names: empty (`VARIABLE_NAME_EMPTY`, an ERROR); `{`, `}`, `$` or leading `__`
+  (`VARIABLE_NAME_UNREACHABLE`, a WARNING).
 - Settings: a live reporting listener or a DNS server with no address, user profiles
   duplicated or sharing a name.
 
 Every issue names the user profile to fix, by id for `update_user_profile` and by name for
 the user. An ERROR blocks the launch: `run_scenario` and every scheduled fire refuse the
 scenario until it is fixed; a WARNING or an INFO never does.
+
+## Changing the load of a running test
+
+To find a breaking point, react to a suffering system or watch a level longer, the method —
+margin, step plan, signs of saturation — is `octoperf://skills/live-load-investigation`. This
+section is what each tool does.
+
+A test in state RUNNING, in STANDARD mode, can change while it runs, never written into the
+scenario: `set_live_load_target`, `hold_live_load` and `scale_live_load` change its users,
+`extend_live_load` its end, each capped by the scenario's **live load margin** (`liveLoad`), set
+before the run. A user profile stays within the live load range of its planned
+peak, when the installation sets one (25 % on OctoPerf's SaaS): the margin is the part above it,
+the floor (`minVus`) the part below. `list_live_load_commands` and `get_live_load_state` read
+them.
+
+[octoperf://skills/scenario-composition/references/live-load-tools](references/live-load-tools.md):
+read it before sending a live change, before setting the live load margin, and to read the history
+or the state of a running test.

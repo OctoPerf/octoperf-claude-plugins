@@ -145,10 +145,13 @@ and go straight to step 4 (custom regex rules).
 
 Frameworks compose: applying **SAML** then **Token** to the same
 project is safe — `add_correlation_framework_to_project` dedupes structurally
-(it normalises `id` / `userId` / `projectId` away and skips any rule
-already present), so re-applying or stacking only creates the rules
-that are missing. When in doubt, apply the one with the heaviest
-match first (SAML or AzureAD) then layer Token / .NET on top.
+(it normalises `id` / `userId` / `enabled` away and skips any
+rule already present, so a rule the user disabled counts as present; a rule
+repeated within one framework is created once), so re-applying or stacking
+only creates the rules that are missing. If a creation fails part-way, the
+error lists the rules already created, and calling the tool again creates
+only the missing ones. When in doubt, apply the one with the heaviest match
+first (SAML or AzureAD) then layer Token / .NET on top.
 
 Then apply it. The preset is applied to a **project**, not a single
 VU — it bulk-creates the missing rules in the project's rule library:
@@ -157,9 +160,9 @@ VU — it bulk-creates the missing rules in the project's rule library:
 mcp__octoperf__add_correlation_framework_to_project(projectId, frameworkId)
 ```
 
-This is **synchronous** — it returns the list of rules that were
-actually created (already-present rules are silently skipped). No
-task to poll.
+This is **synchronous** — it returns `rules`, the rules actually created,
+and `alreadyPresent`, the sorted variable names of the framework's rules the
+project already holds, skipped this time. No task to poll.
 
 The newly-created project rules are not yet wired into the failing
 VU's action tree. Walk the VU once to materialise extractors /
@@ -168,6 +171,9 @@ injections from the rule library:
 ```
 mcp__octoperf__apply_correlations_to_virtual_user(projectId, virtualUserId)
 ```
+
+It is a task: poll `get_task_result` as in step 4. It may end `PARTIAL`,
+naming each rule it could not run; step 4 fixes it.
 
 ### 3. Re-validate
 
@@ -231,6 +237,14 @@ returns; omit it to run every rule of the project. A disabled rule is
 skipped even when listed, as it is when every rule runs. An id that
 matches no rule of the project fails the task and names the unknown ids.
 
+A rule that cannot run is skipped while the others still run: the task ends
+`PARTIAL`, and its `message` names each one as `Correlation rule '<name>' was
+not run on virtual user '<vu>': <reason>`. Fix that rule, then apply again
+with the new id in `correlationRuleIds`. A rule is not edited: create the
+corrected one with `create_correlation_rule` (regex, name or variable name),
+then delete the broken one with `delete_correlation_rule`, once the user agrees
+(destructive).
+
 Before burning a validation cycle, optionally confirm the rule
 actually matched by reading the VU tree and grepping for
 `${variableName}`:
@@ -254,7 +268,7 @@ Loop steps 3-4 until validation is clean. Two stop conditions:
 ## Pitfalls
 
 - **Don't run a load test to debug correlation.** `validate_virtual_user` is the right tool; it's a 1-user run with full HTTP capture. `run_scenario` is destructive (consumes credits) and gives you metrics, not request/response bodies.
-- **Frameworks DO compose** — `add_correlation_framework_to_project` dedupes structurally (normalises `id`/`userId`/`projectId`, then set-skips already-present rules), so applying SAML *and* Token only creates the missing rules. Stacking is the intended way to cover multi-stack flows; you don't have to pick exactly one.
+- **Frameworks DO compose** — `add_correlation_framework_to_project` dedupes structurally (normalises `id`/`userId`/`enabled`, then set-skips already-present rules), so applying SAML *and* Token only creates the missing rules (`alreadyPresent` names the skipped ones). Stacking is the intended way to cover multi-stack flows; you don't have to pick exactly one.
 - **Watch for credentials in rule regexes.** A rule that captures a literal password is a leak. Always capture *generated* values, never input ones.
 - **Correlation can't fix a wrong variable.** If the value the user originally supplied (login, account id, …) is wrong for the target environment, no rule will recover it — the value is wrong at recording time. Surface that to the user.
 

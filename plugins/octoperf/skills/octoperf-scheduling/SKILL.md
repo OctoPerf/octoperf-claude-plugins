@@ -150,8 +150,9 @@ in `list_bench_reports_by_project` like a real run. To audit:
   (`list_bench_reports_by_project` filtered on the scenario's id) and
   check their state via `get_bench_result`. ERROR-state runs without
   metrics = the fire happened but the scenario didn't start.
-- If you find an ERROR run, follow the `octoperf-scenario-diagnosis`
-  step 0 ("did the run even start?") — `list_bench_docker_logs` on
+- If you find an ERROR run, follow
+  `octoperf://skills/scenario-diagnosis/references/run-did-not-start`
+  ("did the run even start?") — `list_bench_docker_logs` on
   the bench result id is the next step.
 
 ## Pitfalls
